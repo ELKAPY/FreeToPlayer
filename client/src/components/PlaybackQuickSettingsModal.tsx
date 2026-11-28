@@ -51,7 +51,7 @@ export const PlaybackQuickSettingsModal: React.FC<PlaybackQuickSettingsModalProp
         className="w-full max-w-md rounded-2xl bg-[#0b0c13] border border-white/[0.1] shadow-2xl overflow-hidden flex flex-col max-h-[85vh] animate-slide-up"
       >
         {/* Header */}
-        <div className="p-4 border-b border-white/[0.08] flex items-center justify-between gap-3 bg-white/[0.02]">
+        <div className="px-5 py-4 border-b border-white/[0.06] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <div className="p-1.5 rounded-lg bg-cyan-500/15 text-cyan-400">
               <Sliders className="w-4 h-4" />
@@ -70,9 +70,9 @@ export const PlaybackQuickSettingsModal: React.FC<PlaybackQuickSettingsModalProp
         </div>
 
         {/* Content */}
-        <div className="p-4 overflow-y-auto flex flex-col gap-4">
+        <div className="p-5 overflow-y-auto flex flex-col gap-5">
           {/* 1. Playback Speed */}
-          <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex flex-col gap-2.5">
+          <div className="p-4 rounded-xl bg-white/[0.03] flex flex-col gap-2.5">
             <div className="flex items-center justify-between text-xs">
               <div className="flex items-center gap-1.5 font-semibold text-white">
                 <Gauge className="w-3.5 h-3.5 text-cyan-400" />
@@ -89,7 +89,7 @@ export const PlaybackQuickSettingsModal: React.FC<PlaybackQuickSettingsModalProp
                   className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                     playbackRate === rate
                       ? 'bg-cyan-500 text-slate-950 font-bold shadow-sm'
-                      : 'bg-white/[0.04] text-slate-300 hover:bg-white/[0.08] border border-white/[0.06]'
+                      : 'bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]'
                   }`}
                 >
                   {rate}x
@@ -115,7 +115,7 @@ export const PlaybackQuickSettingsModal: React.FC<PlaybackQuickSettingsModalProp
           </div>
 
           {/* 2. Sleep Timer */}
-          <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex flex-col gap-2.5">
+          <div className="p-4 rounded-xl bg-white/[0.03] flex flex-col gap-2.5">
             <div className="flex items-center justify-between text-xs">
               <div className="flex items-center gap-1.5 font-semibold text-white">
                 <Timer className="w-3.5 h-3.5 text-cyan-400" />
@@ -142,7 +142,7 @@ export const PlaybackQuickSettingsModal: React.FC<PlaybackQuickSettingsModalProp
                   className={`py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                     sleepTimerMinutes === item.min
                       ? 'bg-cyan-500 text-slate-950 font-bold shadow-sm'
-                      : 'bg-white/[0.04] text-slate-300 hover:bg-white/[0.08] border border-white/[0.06]'
+                      : 'bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]'
                   }`}
                 >
                   {item.label}
@@ -168,7 +168,7 @@ export const PlaybackQuickSettingsModal: React.FC<PlaybackQuickSettingsModalProp
           </div>
 
           {/* 3. Seek step & Queue end action */}
-          <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex flex-col gap-3">
+          <div className="p-4 rounded-xl bg-white/[0.03] flex flex-col gap-3">
             {/* Seek Step */}
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-white">Шаг перемотки кнопками</span>
@@ -206,7 +206,7 @@ export const PlaybackQuickSettingsModal: React.FC<PlaybackQuickSettingsModalProp
                     className={`py-1.5 rounded-lg text-xs font-medium transition-all ${
                       settings.queueEndAction === act.id
                         ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-semibold'
-                        : 'bg-white/[0.03] text-slate-400 hover:text-white border border-white/[0.05]'
+                        : 'bg-white/[0.04] text-slate-400 hover:text-white hover:bg-white/[0.08]'
                     }`}
                   >
                     {act.label}
@@ -238,7 +238,7 @@ export const PlaybackQuickSettingsModal: React.FC<PlaybackQuickSettingsModalProp
         </div>
 
         {/* Footer */}
-        <div className="p-3 border-t border-white/[0.08] bg-white/[0.02] flex items-center justify-between px-4">
+        <div className="px-5 py-3.5 border-t border-white/[0.06] flex items-center justify-between">
           {onOpenFullSettings ? (
             <button
               onClick={() => {

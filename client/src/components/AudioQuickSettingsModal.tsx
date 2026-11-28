@@ -70,7 +70,7 @@ export const AudioQuickSettingsModal: React.FC<AudioQuickSettingsModalProps> = (
         className="w-full max-w-lg rounded-2xl bg-[#0b0c13] border border-white/[0.1] shadow-2xl overflow-hidden flex flex-col max-h-[85vh] animate-slide-up"
       >
         {/* Header */}
-        <div className="p-4 border-b border-white/[0.08] flex items-center justify-between gap-3 bg-white/[0.02]">
+        <div className="px-5 py-4 border-b border-white/[0.06] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <div className="p-1.5 rounded-lg bg-cyan-500/15 text-cyan-400">
               <Headphones className="w-4 h-4" />
@@ -89,9 +89,9 @@ export const AudioQuickSettingsModal: React.FC<AudioQuickSettingsModalProps> = (
         </div>
 
         {/* Content */}
-        <div className="p-4 overflow-y-auto flex flex-col gap-4">
+        <div className="p-5 overflow-y-auto flex flex-col gap-5">
           {/* 1. Equalizer toggle & presets */}
-          <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex flex-col gap-2.5">
+          <div className="p-4 rounded-xl bg-white/[0.03] flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-semibold text-white">10-полосный эквалайзер</span>
@@ -125,7 +125,7 @@ export const AudioQuickSettingsModal: React.FC<AudioQuickSettingsModalProps> = (
                     className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer whitespace-nowrap disabled:opacity-40 ${
                       isSelected
                         ? 'bg-cyan-500 text-slate-950 font-bold shadow-sm'
-                        : 'bg-white/[0.04] text-slate-300 hover:bg-white/[0.08] border border-white/[0.06]'
+                        : 'bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]'
                     }`}
                   >
                     {p.name}
@@ -136,7 +136,7 @@ export const AudioQuickSettingsModal: React.FC<AudioQuickSettingsModalProps> = (
           </div>
 
           {/* 2. Stereo Balance L/R */}
-          <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex flex-col gap-2">
+          <div className="p-4 rounded-xl bg-white/[0.03] flex flex-col gap-2.5">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-white">Стерео баланс (L / R)</span>
               <span className="font-mono text-slate-400">
@@ -171,8 +171,8 @@ export const AudioQuickSettingsModal: React.FC<AudioQuickSettingsModalProps> = (
           </div>
 
           {/* 3. ReplayGain & Crossfade in a 2-col grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.06] flex items-center justify-between">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="p-3.5 rounded-xl bg-white/[0.03] flex items-center justify-between">
               <div>
                 <h4 className="text-xs font-semibold text-white">Нормализация</h4>
                 <p className="text-[10px] text-slate-400">Пиковый лимитер ReplayGain</p>
@@ -191,7 +191,7 @@ export const AudioQuickSettingsModal: React.FC<AudioQuickSettingsModalProps> = (
               </button>
             </div>
 
-            <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.06] flex flex-col justify-between gap-1.5">
+            <div className="p-3.5 rounded-xl bg-white/[0.03] flex flex-col justify-between gap-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-white">Кроссфейд</span>
                 <span className="font-mono text-cyan-400 font-bold">
@@ -211,7 +211,7 @@ export const AudioQuickSettingsModal: React.FC<AudioQuickSettingsModalProps> = (
           </div>
 
           {/* 4. Output devices selection (Supports choosing ANY number of outputs simultaneously) */}
-          <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex flex-col gap-2">
+          <div className="p-4 rounded-xl bg-white/[0.03] flex flex-col gap-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-white">Вывод звука (мульти-устройства)</span>
               <div className="flex items-center gap-2">
@@ -282,7 +282,7 @@ export const AudioQuickSettingsModal: React.FC<AudioQuickSettingsModalProps> = (
         </div>
 
         {/* Footer */}
-        <div className="p-3 border-t border-white/[0.08] bg-white/[0.02] flex items-center justify-between px-4">
+        <div className="px-5 py-3.5 border-t border-white/[0.06] flex items-center justify-between">
           {onOpenFullSettings ? (
             <button
               onClick={() => {

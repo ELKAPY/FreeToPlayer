@@ -22,6 +22,7 @@ import { DropOverlay } from './components/DropOverlay';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
+import { MiniPlayer } from './components/MiniPlayer';
 import { MobileConnectModal } from './components/MobileConnectModal';
 import { NowPlayingExpanded } from './components/NowPlayingExpanded';
 import { OnlineSearchView } from './components/OnlineSearchView';
@@ -71,8 +72,11 @@ export function App() {
   const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState<boolean>(false);
   const [isAudioQuickSettingsOpen, setIsAudioQuickSettingsOpen] = useState<boolean>(false);
   const [isMobileConnectOpen, setIsMobileConnectOpen] = useState<boolean>(false);
+  const [isMiniPlayer, setIsMiniPlayer] = useState<boolean>(false);
+  const [isMiniPinned, setIsMiniPinned] = useState<boolean>(false);
 
   // Background update check on startup
+  const DISMISSED_UPDATE_VERSION_KEY = 'ftp_dismissed_update_version';
   const [availableUpdate, setAvailableUpdate] = useState<import('./types').AppUpdateInfo | null>(null);
   const [updateDownloadProgress, setUpdateDownloadProgress] = useState<import('./types').AppUpdateProgress | null>(null);
   const [isUpdatingFromBanner, setIsUpdatingFromBanner] = useState(false);
@@ -83,12 +87,27 @@ export function App() {
       try {
         const res = await checkForAppUpdates();
         if (res.success && res.update && res.update.hasUpdate) {
-          setAvailableUpdate(res.update);
+          let dismissedVersion: string | null = null;
+          try {
+            dismissedVersion = localStorage.getItem(DISMISSED_UPDATE_VERSION_KEY);
+          } catch {}
+          if (dismissedVersion !== res.update.latestVersion) {
+            setAvailableUpdate(res.update);
+          }
         }
       } catch {}
     }, 3000);
     return () => clearTimeout(timer);
   }, []);
+
+  const handleDismissUpdate = () => {
+    if (availableUpdate?.latestVersion) {
+      try {
+        localStorage.setItem(DISMISSED_UPDATE_VERSION_KEY, availableUpdate.latestVersion);
+      } catch {}
+    }
+    setAvailableUpdate(null);
+  };
 
   const handleStartBannerUpdate = async () => {
     if (!availableUpdate) return;
@@ -492,9 +511,10 @@ export function App() {
     });
   }, [player.currentTrack, player.togglePlay, player.nextTrack, player.prevTrack, player.seek]);
 
-  const handleReorderQueue = async (newQueue: Track[]) => {
+  const handleReorderQueue = (newQueue: Track[]) => {
     player.setQueue(newQueue);
-    await saveReorderedQueue(newQueue.map((t) => t.id));
+    const queueIds = newQueue.map((t) => t.id);
+    saveReorderedQueue(queueIds).catch(() => {});
     savePlaybackState({
       currentTrackId: player.currentTrack?.id || '',
       currentTime: player.currentTime,
@@ -503,7 +523,7 @@ export function App() {
       isMuted: player.isMuted,
       repeatMode: player.repeatMode,
       isShuffle: player.isShuffle,
-      queue: newQueue.map((t) => t.id),
+      queue: queueIds,
       theme: currentTheme,
       isDiscordEnabled,
     }).catch(() => {});
@@ -768,6 +788,86 @@ export function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isNowPlayingExpanded, isGlobalSearchOpen]);
 
+  // Global Hotkeys subscription (SSE / window event / WebView2 callback)
+  useEffect(() => {
+    const dispatchHotkeyAction = (action: string) => {
+      switch (action) {
+        case 'play_pause':
+          player.togglePlay();
+          break;
+        case 'next':
+          player.nextTrack();
+          break;
+        case 'prev':
+          player.prevTrack();
+          break;
+        case 'volume_up':
+          player.setVolume(Math.min(1, Number((player.volume + 0.05).toFixed(2))));
+          break;
+        case 'volume_down':
+          player.setVolume(Math.max(0, Number((player.volume - 0.05).toFixed(2))));
+          break;
+      }
+    };
+
+    const handleCustomHotkey = (e: Event) => {
+      const detail = (e as CustomEvent<{ action?: string } | string>).detail;
+      const action = typeof detail === 'string' ? detail : detail?.action;
+      if (action) dispatchHotkeyAction(action);
+    };
+
+    window.addEventListener('dj-hotkey', handleCustomHotkey);
+    window.addEventListener('global-hotkey', handleCustomHotkey);
+    (window as unknown as { __onGlobalHotkey?: (action: string) => void }).__onGlobalHotkey = dispatchHotkeyAction;
+
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource('/api/hotkeys/events');
+      es.onmessage = (ev) => {
+        try {
+          const data = JSON.parse(ev.data);
+          if (data?.action) dispatchHotkeyAction(data.action);
+        } catch {
+          if (ev.data) dispatchHotkeyAction(ev.data.trim());
+        }
+      };
+      es.onerror = () => {
+        // Close cleanly if backend SSE endpoint is not available
+        es?.close();
+      };
+    } catch {}
+
+    return () => {
+      window.removeEventListener('dj-hotkey', handleCustomHotkey);
+      window.removeEventListener('global-hotkey', handleCustomHotkey);
+      delete (window as unknown as { __onGlobalHotkey?: (action: string) => void }).__onGlobalHotkey;
+      es?.close();
+    };
+  }, [player]);
+
+  const handleEnterMiniPlayer = useCallback(() => {
+    setIsNowPlayingExpanded(false);
+    setIsMiniPlayer(true);
+    fetch('/api/window/mini', { method: 'POST' }).catch(() => {});
+  }, []);
+
+  const handleExitMiniPlayer = useCallback(() => {
+    setIsMiniPlayer(false);
+    fetch('/api/window/restore', { method: 'POST' }).catch(() => {});
+  }, []);
+
+  const handleToggleMiniPin = useCallback(() => {
+    setIsMiniPinned((prev) => {
+      const next = !prev;
+      fetch('/api/window/pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: next }),
+      }).catch(() => {});
+      return next;
+    });
+  }, []);
+
   // Global Drag & Drop events
   useEffect(() => {
     let dragCounter = 0;
@@ -816,13 +916,53 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    const root = document.getElementById('root');
+    document.documentElement.style.overflow = isMiniPlayer ? 'hidden' : '';
+    document.documentElement.style.height = isMiniPlayer ? '100vh' : '';
+    document.body.style.overflow = isMiniPlayer ? 'hidden' : '';
+    document.body.style.height = isMiniPlayer ? '100vh' : '';
+    if (root) {
+      root.style.overflow = isMiniPlayer ? 'hidden' : '';
+      root.style.height = isMiniPlayer ? '100vh' : '';
+    }
+    return () => {
+      document.documentElement.style.overflow = '';
+      document.documentElement.style.height = '';
+      document.body.style.overflow = '';
+      document.body.style.height = '';
+      if (root) {
+        root.style.overflow = '';
+        root.style.height = '';
+      }
+    };
+  }, [isMiniPlayer]);
+
+  if (isMiniPlayer) {
+    return (
+      <MiniPlayer
+        track={player.currentTrack}
+        isPlaying={player.isPlaying}
+        currentTime={player.currentTime}
+        duration={player.duration}
+        isPinned={isMiniPinned}
+        onTogglePlay={player.togglePlay}
+        onNext={player.nextTrack}
+        onPrev={player.prevTrack}
+        onSeek={player.seek}
+        onTogglePin={handleToggleMiniPin}
+        onExitMini={handleExitMiniPlayer}
+      />
+    );
+  }
+
   return (
     <div
       className="min-h-screen text-slate-100 flex flex-col font-sans selection:bg-cyan-500 selection:text-black transition-colors duration-300"
       style={{ backgroundColor: 'var(--bg-main)' }}
     >
       {/* Hidden HTML5 Audio Element */}
-      <audio ref={player.audioRef} crossOrigin="anonymous" preload="metadata" />
+      {/* Dual-Deck audio elements are managed inside useAudioPlayer */}
 
       {/* Full-screen Dropzone Overlay */}
       <DropOverlay isDraggingOver={isDraggingOver} />
@@ -837,6 +977,7 @@ export function App() {
         onGoBack={handleGoBack}
         onGoForward={handleGoForward}
         onOpenAudioSettings={() => setIsAudioQuickSettingsOpen(true)}
+        onEnterMiniPlayer={handleEnterMiniPlayer}
         onOpenPlayer={() => {
           if (!player.currentTrack) {
             if (player.queue.length > 0) {
@@ -901,9 +1042,16 @@ export function App() {
             )}
 
             <button
-              onClick={() => setAvailableUpdate(null)}
-              title="Закрыть уведомление"
-              className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-white/[0.1] transition-colors"
+              onClick={handleDismissUpdate}
+              title="Пропустить версию"
+              className="px-2 py-1 text-slate-400 hover:text-white rounded-lg hover:bg-white/[0.1] transition-colors text-xs cursor-pointer"
+            >
+              Скрыть
+            </button>
+            <button
+              onClick={handleDismissUpdate}
+              title="Пропустить версию"
+              className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-white/[0.1] transition-colors cursor-pointer"
             >
               ✕
             </button>

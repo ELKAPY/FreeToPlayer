@@ -3,6 +3,7 @@ package main
 import (
 	"strconv"
 	"strings"
+	"sync"
 	"unsafe"
 	"golang.org/x/sys/windows"
 )
@@ -125,13 +126,36 @@ func toggleFullscreenWin32(hwnd uintptr) bool {
 	}
 }
 
-// enterMiniPlayerWin32 restores out of maximized state, removes borders, and shrinks to compact floating 340x72 widget
-func enterMiniPlayerWin32(hwnd uintptr) {
+var (
+	miniPlayerMu  sync.Mutex
+	savedMiniRect *RECT
+)
+
+// getWindowDPI returns the DPI for the given window handle, falling back to 96 if unavailable.
+func getWindowDPI(hwnd uintptr) int32 {
+	if hwnd == 0 {
+		return 96
+	}
+	user32 := windows.NewLazySystemDLL("user32.dll")
+	getDpiForWindow := user32.NewProc("GetDpiForWindow")
+	if getDpiForWindow.Find() != nil {
+		return 96
+	}
+	dpi, _, _ := getDpiForWindow.Call(hwnd)
+	if dpi == 0 {
+		return 96
+	}
+	return int32(dpi)
+}
+
+// enterMiniPlayerWin32 restores out of maximized state, removes borders, and shrinks to compact floating widget
+func enterMiniPlayerWin32(hwnd uintptr, scaledW, scaledH int) {
 	if hwnd == 0 {
 		return
 	}
 	user32 := windows.NewLazySystemDLL("user32.dll")
 	sendMessage := user32.NewProc("SendMessageW")
+	getWindowRect := user32.NewProc("GetWindowRect")
 	setWindowLong := user32.NewProc("SetWindowLongW")
 	setWindowPos := user32.NewProc("SetWindowPos")
 	getSystemMetrics := user32.NewProc("GetSystemMetrics")
@@ -139,17 +163,32 @@ func enterMiniPlayerWin32(hwnd uintptr) {
 	// 1. Force break out of maximized/zoomed state synchronously
 	_, _, _ = sendMessage.Call(hwnd, 0x0112, 0xF120, 0) // WM_SYSCOMMAND, SC_RESTORE
 
-	// 2. Remove caption and borders: pure borderless popup
+	// Save current window RECT before shrinking
+	var rect RECT
+	if ret, _, _ := getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&rect))); ret != 0 {
+		if rect.Right-rect.Left > 400 && rect.Bottom-rect.Top > 200 {
+			miniPlayerMu.Lock()
+			rCopy := rect
+			savedMiniRect = &rCopy
+			miniPlayerMu.Unlock()
+		}
+	}
+
+	// 2. Remove caption and borders: pure borderless non-resizable popup
+	const (
+		wsThickFrame  = 0x00040000
+		wsMaximizeBox = 0x00010000
+	)
 	gwlStyle := uintptr(uint32(0xFFFFFFF0))
-	wsPopup := int32(-0x80000000) | int32(WS_VISIBLE)
+	wsPopup := (int32(-0x80000000) | int32(WS_VISIBLE)) &^ int32(wsThickFrame|wsMaximizeBox)
 	_, _, _ = setWindowLong.Call(hwnd, gwlStyle, uintptr(wsPopup))
 
 	// 3. Position at bottom-right corner of screen
 	scrW, _, _ := getSystemMetrics.Call(SM_CXSCREEN)
 	scrH, _, _ := getSystemMetrics.Call(SM_CYSCREEN)
 
-	width := int32(340)
-	height := int32(72)
+	width := int32(scaledW)
+	height := int32(scaledH)
 	x := int32(scrW) - width - 40
 	y := int32(scrH) - height - 80
 	if x < 0 {
@@ -169,12 +208,13 @@ func enterMiniPlayerWin32(hwnd uintptr) {
 		uintptr(height),
 		uintptr(SWP_FRAMECHANGED|SWP_SHOWWINDOW),
 	)
+	_, _, _ = sendMessage.Call(hwnd, 0x0005, 0, uintptr(width)|(uintptr(height)<<16)) // WM_SIZE
 }
 
-// exitMiniPlayerWin32 restores standard 1240x840 window centered on screen
-func exitMiniPlayerWin32(hwnd uintptr) {
+// exitMiniPlayerWin32 restores previous window RECT or standard 1240x840 window centered on screen
+func exitMiniPlayerWin32(hwnd uintptr) (int32, int32) {
 	if hwnd == 0 {
-		return
+		return 1240, 840
 	}
 	user32 := windows.NewLazySystemDLL("user32.dll")
 	setWindowLong := user32.NewProc("SetWindowLongW")
@@ -186,18 +226,31 @@ func exitMiniPlayerWin32(hwnd uintptr) {
 	style := int32(WS_OVERLAPPEDWINDOW | WS_VISIBLE)
 	_, _, _ = setWindowLong.Call(hwnd, gwlStyle, uintptr(style))
 
-	scrW, _, _ := getSystemMetrics.Call(SM_CXSCREEN)
-	scrH, _, _ := getSystemMetrics.Call(SM_CYSCREEN)
+	miniPlayerMu.Lock()
+	prev := savedMiniRect
+	savedMiniRect = nil
+	miniPlayerMu.Unlock()
 
-	w := int32(1240)
-	h := int32(840)
-	x := (int32(scrW) - w) / 2
-	y := (int32(scrH) - h) / 2
-	if x < 0 {
-		x = 50
-	}
-	if y < 0 {
-		y = 50
+	var x, y, w, h int32
+	if prev != nil && (prev.Right-prev.Left) > 200 && (prev.Bottom-prev.Top) > 100 {
+		x = prev.Left
+		y = prev.Top
+		w = prev.Right - prev.Left
+		h = prev.Bottom - prev.Top
+	} else {
+		scrW, _, _ := getSystemMetrics.Call(SM_CXSCREEN)
+		scrH, _, _ := getSystemMetrics.Call(SM_CYSCREEN)
+
+		w = int32(1240)
+		h = int32(840)
+		x = (int32(scrW) - w) / 2
+		y = (int32(scrH) - h) / 2
+		if x < 0 {
+			x = 50
+		}
+		if y < 0 {
+			y = 50
+		}
 	}
 
 	notopmost := uintptr(uint32(0xFFFFFFFE)) // HWND_NOTOPMOST = -2
@@ -210,8 +263,11 @@ func exitMiniPlayerWin32(hwnd uintptr) {
 		uintptr(h),
 		uintptr(SWP_FRAMECHANGED|SWP_SHOWWINDOW),
 	)
+	sendMessage := user32.NewProc("SendMessageW")
+	_, _, _ = sendMessage.Call(hwnd, 0x0005, 0, uintptr(w)|(uintptr(h)<<16)) // WM_SIZE
 
 	setDarkWindowTitleBar(hwnd)
+	return w, h
 }
 
 // startDragWin32 enables dragging the borderless window with the mouse
@@ -235,16 +291,17 @@ func setAlwaysOnTopWin32(hwnd uintptr, enable bool) bool {
 	user32 := windows.NewLazySystemDLL("user32.dll")
 	setWindowPos := user32.NewProc("SetWindowPos")
 
-	var insertAfter uintptr = uintptr(uint32(0xFFFFFFFE)) // HWND_NOTOPMOST = -2
+	insertAfter := ^uintptr(1) // HWND_NOTOPMOST = -2
 	if enable {
-		insertAfter = uintptr(uint32(0xFFFFFFFF)) // HWND_TOPMOST = -1
+		insertAfter = ^uintptr(0) // HWND_TOPMOST = -1
 	}
 
+	const swpNoActivate = 0x0010
 	_, _, _ = setWindowPos.Call(
 		hwnd,
 		insertAfter,
 		0, 0, 0, 0,
-		uintptr(SWP_NOMOVE|SWP_NOSIZE|SWP_FRAMECHANGED),
+		uintptr(SWP_NOMOVE|SWP_NOSIZE|swpNoActivate),
 	)
 	return enable
 }

@@ -92,17 +92,18 @@ export function getAudioStreamUrl(trackId: string): string {
   return `${API_BASE}/stream/${trackId}`;
 }
 
-export function getCoverUrl(trackId: string, updatedAt?: number): string {
-  if (updatedAt) {
-    return `${API_BASE}/cover/${trackId}?t=${updatedAt}`;
-  }
-  return `${API_BASE}/cover/${trackId}`;
+export function getCoverUrl(trackId: string, updatedAt?: number, size?: 'thumb' | 'full'): string {
+  const params = new URLSearchParams();
+  if (updatedAt) params.set('t', String(updatedAt));
+  if (size === 'thumb') params.set('size', 'thumb');
+  const qs = params.toString();
+  return qs ? `${API_BASE}/cover/${trackId}?${qs}` : `${API_BASE}/cover/${trackId}`;
 }
 
-export function getTrackCoverSrc(track: Track | null | undefined): string | null {
+export function getTrackCoverSrc(track: Track | null | undefined, size?: 'thumb' | 'full'): string | null {
   if (!track) return null;
   if (track.coverUrl) return track.coverUrl;
-  if (track.hasCover) return getCoverUrl(track.id, track.coverUpdatedAt);
+  if (track.hasCover) return getCoverUrl(track.id, track.coverUpdatedAt, size);
   return null;
 }
 
@@ -406,8 +407,66 @@ export async function fetchUpdateProgress(): Promise<import('./types').AppUpdate
 
 export async function startDownloadUpdate(): Promise<{ success: boolean; message?: string }> {
   const res = await fetch(`${API_BASE}/update/apply`, { method: 'POST' });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return await res.json();
+  if (!res.ok) throw new Error('Failed to start update');
+  return res.json();
+}
+
+export interface GlobalHotkeysConfig {
+  play_pause: string;
+  next: string;
+  prev: string;
+  volume_up: string;
+  volume_down: string;
+}
+
+export const DEFAULT_GLOBAL_HOTKEYS: GlobalHotkeysConfig = {
+  play_pause: 'Ctrl+Alt+P',
+  next: 'Ctrl+Alt+Right',
+  prev: 'Ctrl+Alt+Left',
+  volume_up: 'Ctrl+Alt+Up',
+  volume_down: 'Ctrl+Alt+Down',
+};
+
+const HOTKEYS_STORAGE_KEY = 'dj_global_hotkeys';
+
+export async function fetchGlobalHotkeys(): Promise<GlobalHotkeysConfig> {
+  try {
+    const res = await fetch(`${API_BASE}/hotkeys`);
+    if (res.ok) {
+      const data = await res.json();
+      const merged = { ...DEFAULT_GLOBAL_HOTKEYS, ...data };
+      try {
+        localStorage.setItem(HOTKEYS_STORAGE_KEY, JSON.stringify(merged));
+      } catch {}
+      return merged;
+    }
+  } catch {
+    // Fallback to localStorage if backend endpoint is not ready
+  }
+  try {
+    const raw = localStorage.getItem(HOTKEYS_STORAGE_KEY);
+    if (raw) {
+      return { ...DEFAULT_GLOBAL_HOTKEYS, ...JSON.parse(raw) };
+    }
+  } catch {}
+  return { ...DEFAULT_GLOBAL_HOTKEYS };
+}
+
+export async function saveGlobalHotkeys(config: GlobalHotkeysConfig): Promise<boolean> {
+  try {
+    localStorage.setItem(HOTKEYS_STORAGE_KEY, JSON.stringify(config));
+  } catch {}
+  try {
+    const res = await fetch(`${API_BASE}/hotkeys`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(config),
+    });
+    return res.ok;
+  } catch {
+    // Safe fallback: saved locally even if backend is not ready
+    return true;
+  }
 }
 
 export async function restartAndInstallUpdate(): Promise<{ success: boolean; message?: string }> {

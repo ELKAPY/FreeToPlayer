@@ -261,40 +261,12 @@ func searchYandexTracks(query, token string) ([]OnlineTrack, error) {
 	return results, nil
 }
 
-func runOnlineAlbumsHelper(baseDir, action string, args ...string) ([]byte, error) {
-	scriptPath := findPythonScript(baseDir, "online_albums.py")
-	if abs, err := filepath.Abs(scriptPath); err == nil {
-		scriptPath = abs
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-
-	cmdArgs := append([]string{scriptPath, action}, args...)
-	cmd := exec.CommandContext(ctx, getPythonExe(), cmdArgs...)
-	cmd.Dir = filepath.Dir(scriptPath)
-	cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8")
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		HideWindow:    true,
-		CreationFlags: 0x08000000,
-	}
-	return cmd.Output()
-}
-
 func searchYandexAlbums(baseDir, query, token string) ([]OnlineAlbum, error) {
 	albums := make([]OnlineAlbum, 0)
 	if token == "" {
 		return albums, nil
 	}
 
-	// 1. Try background Python helper (yandex_music client has resilient SSL session)
-	if out, err := runOnlineAlbumsHelper(baseDir, "search_yandex", query, token); err == nil && len(out) > 0 {
-		var pyAlbums []OnlineAlbum
-		if err := json.Unmarshal(out, &pyAlbums); err == nil && len(pyAlbums) > 0 {
-			return pyAlbums, nil
-		}
-	}
-
-	// 2. Direct HTTP fallback
 	client := &http.Client{Timeout: 8 * time.Second}
 	reqURL := fmt.Sprintf("https://api.music.yandex.net/search?text=%s&type=album&page=0", url.QueryEscape(query))
 	req, err := http.NewRequest("GET", reqURL, nil)
@@ -379,15 +351,6 @@ func getYandexAlbumWithTracks(baseDir, albumID, token string) (*OnlineAlbum, err
 		return nil, fmt.Errorf("no yandex token")
 	}
 
-	// 1. Try background Python helper
-	if out, err := runOnlineAlbumsHelper(baseDir, "get_yandex", albumID, token); err == nil && len(out) > 0 {
-		var alb OnlineAlbum
-		if err := json.Unmarshal(out, &alb); err == nil && len(alb.Tracks) > 0 {
-			return &alb, nil
-		}
-	}
-
-	// 2. Direct HTTP fallback
 	cleanID := strings.TrimPrefix(albumID, "ya_alb_")
 	client := &http.Client{Timeout: 10 * time.Second}
 	reqURL := fmt.Sprintf("https://api.music.yandex.net/albums/%s/with-tracks", cleanID)
@@ -504,15 +467,6 @@ func getYandexAlbumWithTracks(baseDir, albumID, token string) (*OnlineAlbum, err
 func searchDeezerAlbums(baseDir, query string) ([]OnlineAlbum, error) {
 	albums := make([]OnlineAlbum, 0)
 
-	// 1. Try background Python helper (avoids Windows 11 TCP/TLS block on deezer.com)
-	if out, err := runOnlineAlbumsHelper(baseDir, "search_deezer", query); err == nil && len(out) > 0 {
-		var pyAlbums []OnlineAlbum
-		if err := json.Unmarshal(out, &pyAlbums); err == nil && len(pyAlbums) > 0 {
-			return pyAlbums, nil
-		}
-	}
-
-	// 2. Direct HTTP fallback
 	client := &http.Client{Timeout: 8 * time.Second}
 	reqURL := fmt.Sprintf("https://api.deezer.com/search/album?q=%s&limit=25", url.QueryEscape(query))
 	req, err := http.NewRequest("GET", reqURL, nil)
@@ -578,15 +532,6 @@ func searchDeezerAlbums(baseDir, query string) ([]OnlineAlbum, error) {
 }
 
 func getDeezerAlbumWithTracks(baseDir, albumID string) (*OnlineAlbum, error) {
-	// 1. Try background Python helper
-	if out, err := runOnlineAlbumsHelper(baseDir, "get_deezer", albumID); err == nil && len(out) > 0 {
-		var alb OnlineAlbum
-		if err := json.Unmarshal(out, &alb); err == nil && len(alb.Tracks) > 0 {
-			return &alb, nil
-		}
-	}
-
-	// 2. Direct HTTP fallback
 	cleanID := strings.TrimPrefix(albumID, "dz_alb_")
 	client := &http.Client{Timeout: 10 * time.Second}
 	reqURL := fmt.Sprintf("https://api.deezer.com/album/%s", cleanID)
@@ -707,15 +652,6 @@ func getDeezerAlbumWithTracks(baseDir, albumID string) (*OnlineAlbum, error) {
 func searchAudiusAlbums(baseDir, query string) ([]OnlineAlbum, error) {
 	albums := make([]OnlineAlbum, 0)
 
-	// 1. Try background Python helper
-	if out, err := runOnlineAlbumsHelper(baseDir, "search_audius", query); err == nil && len(out) > 0 {
-		var pyAlbums []OnlineAlbum
-		if err := json.Unmarshal(out, &pyAlbums); err == nil && len(pyAlbums) > 0 {
-			return pyAlbums, nil
-		}
-	}
-
-	// 2. Direct HTTP fallback
 	client := &http.Client{Timeout: 6 * time.Second}
 	reqURL := fmt.Sprintf("https://discoveryprovider.audius.co/v1/playlists/search?query=%s&app_name=FreeToPlayer", url.QueryEscape(query))
 	req, err := http.NewRequest("GET", reqURL, nil)
@@ -783,15 +719,6 @@ func searchAudiusAlbums(baseDir, query string) ([]OnlineAlbum, error) {
 }
 
 func getAudiusAlbumWithTracks(baseDir, albumID string) (*OnlineAlbum, error) {
-	// 1. Try background Python helper
-	if out, err := runOnlineAlbumsHelper(baseDir, "get_audius", albumID); err == nil && len(out) > 0 {
-		var alb OnlineAlbum
-		if err := json.Unmarshal(out, &alb); err == nil && len(alb.Tracks) > 0 {
-			return &alb, nil
-		}
-	}
-
-	// 2. Direct HTTP fallback
 	cleanID := strings.TrimPrefix(albumID, "aud_alb_")
 	client := &http.Client{Timeout: 10 * time.Second}
 	reqURL := fmt.Sprintf("https://discoveryprovider.audius.co/v1/playlists/%s/tracks?app_name=FreeToPlayer", cleanID)
@@ -2191,11 +2118,82 @@ func calculateSimilarity(targetTitle, targetArtist, candTitle, candArtist string
 
 func searchDeezerTracks(baseDir, query string) ([]OnlineTrack, error) {
 	tracks := make([]OnlineTrack, 0)
-	if out, err := runOnlineAlbumsHelper(baseDir, "search_deezer_tracks", query); err == nil && len(out) > 0 {
-		var pyTracks []OnlineTrack
-		if err := json.Unmarshal(out, &pyTracks); err == nil && len(pyTracks) > 0 {
-			return pyTracks, nil
+	client := &http.Client{Timeout: 8 * time.Second}
+	reqURL := fmt.Sprintf("https://api.deezer.com/search/track?q=%s&limit=25", url.QueryEscape(query))
+	req, err := http.NewRequest("GET", reqURL, nil)
+	if err != nil {
+		return tracks, err
+	}
+	req.Header.Set("User-Agent", "FreeToPlayer/1.0")
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return tracks, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return tracks, nil
+	}
+
+	var root struct {
+		Data []struct {
+			ID       int64  `json:"id"`
+			Title    string `json:"title"`
+			Duration int    `json:"duration"`
+			Preview  string `json:"preview"`
+			Artist   struct {
+				Name string `json:"name"`
+			} `json:"artist"`
+			Album struct {
+				Title       string `json:"title"`
+				CoverXL     string `json:"cover_xl"`
+				CoverBig    string `json:"cover_big"`
+				CoverMedium string `json:"cover_medium"`
+			} `json:"album"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&root); err != nil {
+		return tracks, err
+	}
+
+	for _, item := range root.Data {
+		tid := fmt.Sprintf("%d", item.ID)
+		artistName := item.Artist.Name
+		if artistName == "" {
+			artistName = "Неизвестный исполнитель"
 		}
+		cov := item.Album.CoverXL
+		if cov == "" {
+			cov = item.Album.CoverBig
+		}
+		if cov == "" {
+			cov = item.Album.CoverMedium
+		}
+		dur := float64(item.Duration)
+		durStr := fmt.Sprintf("%d:%02d", item.Duration/60, item.Duration%60)
+		streamURL := fmt.Sprintf("/api/online/stream-deezer?id=%s&title=%s&artist=%s", tid, url.QueryEscape(item.Title), url.QueryEscape(artistName))
+		if item.Preview != "" {
+			streamURL += "&preview=" + url.QueryEscape(item.Preview)
+		}
+		audioURL := item.Preview
+		if audioURL == "" {
+			audioURL = streamURL
+		}
+		tracks = append(tracks, OnlineTrack{
+			ID:         "dz_" + tid,
+			Title:      item.Title,
+			Artist:     artistName,
+			Album:      item.Album.Title,
+			Duration:   dur,
+			DurStr:     durStr,
+			CoverURL:   cov,
+			AudioURL:   audioURL,
+			StreamURL:  streamURL,
+			Source:     "deezer",
+			SourceName: "Deezer",
+		})
 	}
 	return tracks, nil
 }
@@ -2498,12 +2496,31 @@ func (a *API) handleArtistPhoto(w http.ResponseWriter, r *http.Request) {
 	}
 
 	photo := ""
-	if out, err := runOnlineAlbumsHelper(a.storage.baseDir, "get_artist_photo", artist); err == nil && len(out) > 0 {
-		var res struct {
-			Photo string `json:"photo"`
-		}
-		if err := json.Unmarshal(out, &res); err == nil {
-			photo = res.Photo
+	client := &http.Client{Timeout: 6 * time.Second}
+	reqURL := fmt.Sprintf("https://api.deezer.com/search/artist?q=%s&limit=1", url.QueryEscape(artist))
+	if req, err := http.NewRequest("GET", reqURL, nil); err == nil {
+		req.Header.Set("User-Agent", "FreeToPlayer/1.0")
+		req.Header.Set("Accept", "application/json")
+		if resp, err := client.Do(req); err == nil {
+			defer resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				var root struct {
+					Data []struct {
+						PictureXL     string `json:"picture_xl"`
+						PictureBig    string `json:"picture_big"`
+						PictureMedium string `json:"picture_medium"`
+					} `json:"data"`
+				}
+				if err := json.NewDecoder(resp.Body).Decode(&root); err == nil && len(root.Data) > 0 {
+					photo = root.Data[0].PictureXL
+					if photo == "" {
+						photo = root.Data[0].PictureBig
+					}
+					if photo == "" {
+						photo = root.Data[0].PictureMedium
+					}
+				}
+			}
 		}
 	}
 

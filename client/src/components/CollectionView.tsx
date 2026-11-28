@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import { createPortal } from 'react-dom';
 import {
   ArrowDownAZ,
@@ -133,7 +134,7 @@ const ArtistCard: React.FC<{
           />
         ) : sampleCover ? (
           <img
-            src={getCoverUrl(sampleCover.id)}
+            src={getCoverUrl(sampleCover.id, sampleCover.coverUpdatedAt, 'thumb')}
             alt={artName}
             className="w-full h-full object-cover"
           />
@@ -360,9 +361,10 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
   const [trackToEdit, setTrackToEdit] = useState<Track | null>(null);
   const [likedIds, setLikedIds] = useState<Set<string>>(() => getLikedTrackIds());
 
-  // Progressive batch loading for collection tracks (prevents DOM lag with large libraries)
+  // Progressive batch loading for collection grid
   const [visibleTrackLimit, setVisibleTrackLimit] = useState<number>(40);
   const loadMoreTriggerRef = useRef<HTMLDivElement | null>(null);
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Reset limit on search, tab or filter change
   useEffect(() => {
@@ -548,24 +550,37 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
     list = [...list].sort((a, b) => {
       let cmp = 0;
       if (sortBy === 'title') {
-        cmp = a.title.localeCompare(b.title);
+        cmp = (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base', numeric: true });
       } else if (sortBy === 'artist') {
-        cmp = a.artist.localeCompare(b.artist);
+        cmp = (a.artist || '').localeCompare(b.artist || '', undefined, { sensitivity: 'base', numeric: true });
+        if (cmp === 0) {
+          cmp = (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base', numeric: true });
+        }
       } else if (sortBy === 'duration') {
-        cmp = (a.duration || 0) - (b.duration || 0);
+        cmp = (Number(a.duration) || 0) - (Number(b.duration) || 0);
       } else if (sortBy === 'size') {
-        cmp = (a.fileSize || 0) - (b.fileSize || 0);
+        cmp = (Number(a.fileSize) || 0) - (Number(b.fileSize) || 0);
       } else {
         // 'added'
-        const ta = new Date(a.createdAt || 0).getTime();
-        const tb = new Date(b.createdAt || 0).getTime();
+        const rawA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const rawB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        const ta = Number.isFinite(rawA) ? rawA : 0;
+        const tb = Number.isFinite(rawB) ? rawB : 0;
         cmp = ta - tb;
       }
+      if (cmp === 0) return 0;
       return sortOrder === 'desc' ? -cmp : cmp;
     });
 
     return list;
   }, [baseTracks, searchQuery, selectedArtist, selectedAlbum, formatFilter, sortBy, sortOrder]);
+
+  const listVirtualizer = useVirtualizer({
+    count: filteredTracks.length,
+    getScrollElement: () => listContainerRef.current,
+    estimateSize: () => (viewMode === 'compact' ? 46 : 62),
+    overscan: 10,
+  });
 
   // Seamless infinite scroll observer for collection tracks
   useEffect(() => {
@@ -773,7 +788,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
 
       {/* Sub-navigation Tabs: Все, Любимые, Плейлисты, Исполнители, Альбомы */}
       <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 sm:gap-2 p-1.5 bg-white/[0.03] rounded-2xl border border-white/[0.06] overflow-x-auto max-w-full">
+        <div className="flex items-center gap-1 p-1 bg-white/[0.025] rounded-2xl border border-white/[0.05] overflow-x-auto max-w-full">
           <button
             onClick={() => {
               setCollectionTab('tracks');
@@ -928,7 +943,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
       </div>
 
       {/* Always-visible Search Bar & Sorting Toolbar */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 p-3 rounded-2xl bg-white/[0.02] border border-white/[0.06]">
+      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
         {/* Search input */}
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -937,7 +952,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Поиск по названию, исполнителю или альбому..."
-            className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-white/[0.04] border border-white/[0.08] text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500/50 shadow-inner"
+            className="w-full pl-10 pr-9 py-2 rounded-xl bg-white/[0.03] border border-white/[0.07] text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500/50 transition-colors"
           />
           {searchQuery && (
             <button
@@ -950,9 +965,9 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
         </div>
 
         {/* Sort & Filter Controls */}
-        <div className="flex items-center gap-3 overflow-x-auto pb-0.5">
+        <div className="flex items-center gap-2.5 overflow-x-auto pb-0.5">
           {/* Format Filter Chips */}
-          <div className="flex items-center gap-1.5 p-1 bg-white/[0.03] rounded-xl border border-white/[0.06]">
+          <div className="flex items-center gap-1 p-1 bg-white/[0.025] rounded-xl border border-white/[0.05]">
             {[
               { id: 'all', label: 'Все' },
               { id: 'lossless', label: 'FLAC/Lossless' },
@@ -1043,7 +1058,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
                 <div className="w-full aspect-square rounded-xl bg-black/40 overflow-hidden border border-white/[0.08] relative group-hover:scale-102 transition-transform flex items-center justify-center">
                   {sampleCover ? (
                     <img
-                      src={getCoverUrl(sampleCover.id)}
+                      src={getCoverUrl(sampleCover.id, sampleCover.coverUpdatedAt, 'thumb')}
                       alt={albName}
                       className="w-full h-full object-cover"
                     />
@@ -1083,7 +1098,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
                 <div className="w-16 h-16 rounded-2xl bg-purple-500/10 border border-purple-500/30 flex items-center justify-center overflow-hidden relative group-hover:scale-105 transition-transform">
                   {sampleCover ? (
                     <img
-                      src={getCoverUrl(sampleCover.id)}
+                      src={getCoverUrl(sampleCover.id, sampleCover.coverUpdatedAt, 'thumb')}
                       alt={String(yearVal)}
                       className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity"
                     />
@@ -1128,7 +1143,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
                   <div className="w-12 h-12 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center overflow-hidden shrink-0 group-hover:scale-105 transition-transform">
                     {sampleCover ? (
                       <img
-                        src={getCoverUrl(sampleCover.id)}
+                        src={getCoverUrl(sampleCover.id, sampleCover.coverUpdatedAt, 'thumb')}
                         alt={genreName}
                         className="w-full h-full object-cover"
                       />
@@ -1324,7 +1339,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
                       <div className="w-full aspect-square rounded-xl bg-black/40 overflow-hidden border border-white/[0.08] relative group-hover:scale-102 transition-transform flex items-center justify-center">
                         {coverTrack ? (
                           <img
-                            src={getCoverUrl(coverTrack.id)}
+                            src={getCoverUrl(coverTrack.id, coverTrack.coverUpdatedAt, 'thumb')}
                             alt={pl.name}
                             className="w-full h-full object-cover"
                           />
@@ -1411,7 +1426,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
                   >
                   <div className="w-full aspect-square rounded-xl bg-black/40 overflow-hidden border border-white/[0.06] relative group-hover:scale-102 transition-transform flex items-center justify-center">
                     {track.hasCover ? (
-                      <img src={getCoverUrl(track.id)} alt={track.title} className="w-full h-full object-cover" />
+                      <img src={getCoverUrl(track.id, track.coverUpdatedAt, 'thumb')} alt={track.title} className="w-full h-full object-cover" />
                     ) : (
                       <Music className="w-8 h-8 text-slate-600" />
                     )}
@@ -1468,23 +1483,42 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
           )}
         </>
         ) : (
-          /* List & Compact View */
-          <>
-            <div className="rounded-xl bg-white/[0.02] border border-white/[0.06] overflow-hidden">
-              <div className="divide-y divide-white/[0.04]">
-                {filteredTracks.slice(0, visibleTrackLimit).map((track, idx) => {
-                  const isThisPlaying = currentTrack?.id === track.id;
-                  const isCompact = viewMode === 'compact';
+          /* List & Compact View (Virtualized) */
+          <div
+            ref={listContainerRef}
+            className="rounded-xl bg-white/[0.02] border border-white/[0.06] overflow-y-auto max-h-[calc(100vh-260px)]"
+          >
+            <div
+              style={{
+                height: `${listVirtualizer.getTotalSize()}px`,
+                width: '100%',
+                position: 'relative',
+              }}
+            >
+              {listVirtualizer.getVirtualItems().map((virtualRow) => {
+                const track = filteredTracks[virtualRow.index];
+                const idx = virtualRow.index;
+                const isThisPlaying = currentTrack?.id === track.id;
+                const isCompact = viewMode === 'compact';
 
-                  return (
-                    <div
-                      key={track.id}
-                      className={`group flex items-center justify-between ${
-                        isCompact ? 'p-1.5 sm:px-3 sm:py-1.5' : 'p-2.5 sm:px-4 sm:py-2.5'
-                      } transition-colors ${
-                        isThisPlaying ? 'bg-white/[0.08] text-white' : 'hover:bg-white/[0.04]'
-                      }`}
-                    >
+                return (
+                  <div
+                    key={track.id}
+                    data-index={virtualRow.index}
+                    ref={listVirtualizer.measureElement}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      width: '100%',
+                      transform: `translateY(${virtualRow.start}px)`,
+                    }}
+                    className={`group flex items-center justify-between border-b border-white/[0.04] ${
+                      isCompact ? 'p-1.5 sm:px-3 sm:py-1.5' : 'p-2.5 sm:px-4 sm:py-2.5'
+                    } transition-colors ${
+                      isThisPlaying ? 'bg-white/[0.08] text-white' : 'hover:bg-white/[0.04]'
+                    }`}
+                  >
                     {/* Left: Index / Play & Info */}
                     <div
                       className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer"
@@ -1504,7 +1538,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
                       >
                         {track.hasCover ? (
                           <img
-                            src={getCoverUrl(track.id)}
+                            src={getCoverUrl(track.id, track.coverUpdatedAt, 'thumb')}
                             alt={track.title}
                             className="w-full h-full object-cover"
                           />
@@ -1680,44 +1714,6 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
               })}
             </div>
           </div>
-
-          {/* Pagination / Batch Loader for List & Compact View */}
-          {filteredTracks.length > 40 && (
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 mt-3 rounded-2xl bg-white/[0.02] border border-white/[0.06]">
-              <div className="text-xs text-slate-400 font-mono">
-                Показано{' '}
-                <span className="text-cyan-300 font-bold">
-                  {Math.min(visibleTrackLimit, filteredTracks.length)}
-                </span>{' '}
-                из <span className="text-white font-bold">{filteredTracks.length}</span> треков
-              </div>
-
-              {visibleTrackLimit < filteredTracks.length && (
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() =>
-                      setVisibleTrackLimit((prev) => Math.min(prev + 40, filteredTracks.length))
-                    }
-                    className="px-4 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-semibold cursor-pointer active:scale-95 transition-all shadow-sm"
-                  >
-                    Загрузить ещё (+40)
-                  </button>
-                  <button
-                    onClick={() => setVisibleTrackLimit(filteredTracks.length)}
-                    className="px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-slate-300 hover:text-white border border-white/[0.08] text-xs font-semibold cursor-pointer active:scale-95 transition-all"
-                  >
-                    Показать все
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Seamless Scroll Trigger */}
-          {visibleTrackLimit < filteredTracks.length && (
-            <div ref={loadMoreTriggerRef} className="h-8 w-full" />
-          )}
-        </>
       ))}
 
       {/* Collection Quick Settings Modal */}

@@ -26,7 +26,10 @@ import (
 //go:embed all:dist
 var embeddedClient embed.FS
 
-var globalHWND uintptr
+var (
+	globalHWND    uintptr
+	globalWebView webview2.WebView
+)
 
 func enableHighDPI() {
 	user32 := windows.NewLazySystemDLL("user32.dll")
@@ -242,7 +245,12 @@ func init() {
 	initAppIdentity()
 
 	// Disable browser disk HTTP caching so replaced audio files update immediately, enable audio features
-	_ = os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-http-cache --use-fake-ui-for-media-stream --use-file-for-fake-audio-capture=NUL --enable-features=SpeakerSelection --app-name=\"FreeToPlayer\" --app-id=FreeToPlayer.App")
+	defaultArgs := "--disable-http-cache --use-fake-ui-for-media-stream --use-file-for-fake-audio-capture=NUL --enable-features=SpeakerSelection --app-name=\"FreeToPlayer\" --app-id=FreeToPlayer.App"
+	if existingArgs := strings.TrimSpace(os.Getenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")); existingArgs != "" {
+		_ = os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", existingArgs+" "+defaultArgs)
+	} else {
+		_ = os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", defaultArgs)
+	}
 
 	// Fix Windows registry MIME issues
 	_ = mime.AddExtensionType(".js", "application/javascript")
@@ -415,6 +423,7 @@ func main() {
 
 	mux.HandleFunc("/api/edit-track/", api.handleUpdateTrack)
 	mux.HandleFunc("/api/audio-devices", api.handleAudioDevices)
+	mux.HandleFunc("/api/hotkeys", api.handleHotkeys)
 	mux.HandleFunc("/api/discord", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Title     string `json:"title"`
@@ -434,12 +443,36 @@ func main() {
 
 	// Window management routes
 	mux.HandleFunc("/api/window/mini", func(w http.ResponseWriter, r *http.Request) {
-		enterMiniPlayerWin32(globalHWND)
+		dpi := getWindowDPI(globalHWND)
+		scaledW := int(400 * dpi / 96)
+		scaledH := int(155 * dpi / 96)
+		if globalWebView != nil {
+			done := make(chan struct{})
+			globalWebView.Dispatch(func() {
+				globalWebView.SetSize(0, 0, webview2.HintMin)
+				enterMiniPlayerWin32(globalHWND, scaledW, scaledH)
+				globalWebView.SetSize(scaledW, scaledH, webview2.HintNone)
+				close(done)
+			})
+			<-done
+		} else {
+			enterMiniPlayerWin32(globalHWND, scaledW, scaledH)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]bool{"success": true})
 	})
 	mux.HandleFunc("/api/window/restore", func(w http.ResponseWriter, r *http.Request) {
-		exitMiniPlayerWin32(globalHWND)
+		if globalWebView != nil {
+			done := make(chan struct{})
+			globalWebView.Dispatch(func() {
+				rw, rh := exitMiniPlayerWin32(globalHWND)
+				globalWebView.SetSize(int(rw), int(rh), webview2.HintNone)
+				close(done)
+			})
+			<-done
+		} else {
+			exitMiniPlayerWin32(globalHWND)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]bool{"success": true})
 	})
@@ -448,12 +481,28 @@ func main() {
 			Pin bool `json:"pin"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		setAlwaysOnTopWin32(globalHWND, body.Pin)
+		var pinned bool
+		if globalWebView != nil {
+			done := make(chan struct{})
+			globalWebView.Dispatch(func() {
+				pinned = setAlwaysOnTopWin32(globalHWND, body.Pin)
+				close(done)
+			})
+			<-done
+		} else {
+			pinned = setAlwaysOnTopWin32(globalHWND, body.Pin)
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]bool{"success": true})
+		_ = json.NewEncoder(w).Encode(map[string]bool{"success": true, "pinned": pinned})
 	})
 	mux.HandleFunc("/api/window/drag", func(w http.ResponseWriter, r *http.Request) {
-		startDragWin32(globalHWND)
+		if globalWebView != nil {
+			globalWebView.Dispatch(func() {
+				startDragWin32(globalHWND)
+			})
+		} else {
+			startDragWin32(globalHWND)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]bool{"success": true})
 	})
@@ -604,6 +653,7 @@ func main() {
 	defer w.Destroy()
 
 	globalHWND = uintptr(w.Window())
+	globalWebView = w
 	hwnd := globalHWND
 
 	// Apply dark theme to native Windows titlebar
@@ -613,6 +663,15 @@ func main() {
 	// Initialize system tray integration
 	initTray(hwnd)
 	defer removeTray(hwnd)
+
+	// Initialize global Win32 hotkeys
+	startHotkeys(dataDir, func(action string) {
+		w.Dispatch(func() {
+			js := fmt.Sprintf(`window.dispatchEvent(new CustomEvent("global-hotkey", { detail: { action: %q } }));`, action)
+			w.Eval(js)
+		})
+	})
+	defer stopHotkeys()
 
 	// Restore previous window size and position
 	restoreWindowState(hwnd, dataDir)
@@ -635,7 +694,10 @@ func main() {
 
 	// Bind mini-player controls (frameless popup + drag)
 	_ = w.Bind("enterMiniPlayer", func() {
-		enterMiniPlayerWin32(hwnd)
+		dpi := getWindowDPI(hwnd)
+		scaledW := int(400 * dpi / 96)
+		scaledH := int(155 * dpi / 96)
+		enterMiniPlayerWin32(hwnd, scaledW, scaledH)
 	})
 	_ = w.Bind("exitMiniPlayer", func() {
 		exitMiniPlayerWin32(hwnd)

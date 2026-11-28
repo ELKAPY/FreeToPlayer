@@ -23,6 +23,10 @@ data/covers/*
 !data/covers/.gitkeep
 
 data/library.json
+data/library.json.bak
+data/library.db
+data/library.db-shm
+data/library.db-wal
 data/state.json
 data/deleted_tracks.json
 data/liked_tracks.json

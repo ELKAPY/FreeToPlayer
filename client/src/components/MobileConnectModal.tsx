@@ -136,7 +136,7 @@ export const MobileConnectModal: React.FC<MobileConnectModalProps> = ({
         className="w-full max-w-md rounded-3xl bg-[#090b12] border border-white/[0.1] shadow-2xl overflow-hidden flex flex-col animate-slide-up"
       >
         {/* Header */}
-        <div className="p-4 sm:p-5 border-b border-white/[0.08] flex items-center justify-between gap-3 bg-white/[0.02]">
+        <div className="px-5 py-4 border-b border-white/[0.06] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shadow-sm">
               <QrCode className="w-5 h-5" />

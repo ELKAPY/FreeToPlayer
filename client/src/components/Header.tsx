@@ -25,6 +25,7 @@ interface HeaderProps {
   onGoBack?: () => void;
   onGoForward?: () => void;
   onOpenAudioSettings?: () => void;
+  onEnterMiniPlayer?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -69,14 +70,14 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Left Section: Back/Forward history buttons + Brand */}
         <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
           {/* Back & Forward History Navigation */}
-          <div className="flex items-center gap-1 p-1 rounded-2xl bg-white/[0.03] border border-white/[0.06]">
+          <div className="flex items-center gap-0.5">
             <button
               onClick={onGoBack}
               disabled={!canGoBack}
               title="Назад (Alt+Left)"
               className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
                 canGoBack
-                  ? 'text-slate-200 hover:text-white hover:bg-white/[0.08] active:scale-90'
+                  ? 'text-slate-300 hover:text-white hover:bg-white/[0.07] active:scale-90'
                   : 'text-slate-600 cursor-not-allowed opacity-35'
               }`}
             >
@@ -88,7 +89,7 @@ export const Header: React.FC<HeaderProps> = ({
               title="Вперёд (Alt+Right)"
               className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
                 canGoForward
-                  ? 'text-slate-200 hover:text-white hover:bg-white/[0.08] active:scale-90'
+                  ? 'text-slate-300 hover:text-white hover:bg-white/[0.07] active:scale-90'
                   : 'text-slate-600 cursor-not-allowed opacity-35'
               }`}
             >
@@ -124,64 +125,64 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Center Section: Main Navigation Tabs */}
-        <nav className="flex items-center gap-1.5 p-1.5 bg-white/[0.03] rounded-2xl border border-white/[0.06] backdrop-blur-md shadow-inner">
+        <nav className="flex items-center gap-1 p-1 bg-white/[0.025] rounded-2xl border border-white/[0.05]">
           <button
             onClick={() => onTabChange('home')}
-            className={`group flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all duration-200 cursor-pointer active:scale-95 ${
+            className={`group flex items-center gap-2 px-3.5 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-medium transition-all duration-200 cursor-pointer active:scale-95 border ${
               currentTab === 'home'
-                ? 'bg-gradient-to-r from-cyan-500/20 to-purple-500/20 text-white border border-cyan-500/40 shadow-[0_0_14px_rgba(34,211,238,0.25)] font-semibold'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'
+                ? 'bg-cyan-500/15 text-white border-cyan-400/35 shadow-[0_0_10px_rgba(34,211,238,0.12)] font-semibold'
+                : 'border-transparent text-slate-400 hover:text-slate-100 hover:bg-white/[0.05]'
             }`}
           >
-            <Home className="w-4 h-4 transition-transform group-hover:scale-110" />
+            <Home className="w-4 h-4 transition-transform group-hover:scale-105" />
             <span>Главная</span>
           </button>
 
           <button
             onClick={() => onTabChange('collection')}
-            className={`group flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all duration-200 cursor-pointer active:scale-95 ${
+            className={`group flex items-center gap-2 px-3.5 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-medium transition-all duration-200 cursor-pointer active:scale-95 border ${
               currentTab === 'collection'
-                ? 'bg-gradient-to-r from-cyan-500/20 to-purple-500/20 text-white border border-cyan-500/40 shadow-[0_0_14px_rgba(34,211,238,0.25)] font-semibold'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'
+                ? 'bg-cyan-500/15 text-white border-cyan-400/35 shadow-[0_0_10px_rgba(34,211,238,0.12)] font-semibold'
+                : 'border-transparent text-slate-400 hover:text-slate-100 hover:bg-white/[0.05]'
             }`}
           >
-            <Library className="w-4 h-4 transition-transform group-hover:scale-110" />
+            <Library className="w-4 h-4 transition-transform group-hover:scale-105" />
             <span>Медиатека</span>
           </button>
 
           <button
             onClick={() => onTabChange('online')}
-            className={`group flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all duration-200 cursor-pointer active:scale-95 ${
+            className={`group flex items-center gap-2 px-3.5 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-medium transition-all duration-200 cursor-pointer active:scale-95 border ${
               currentTab === 'online'
-                ? 'bg-gradient-to-r from-cyan-500/20 to-purple-500/20 text-white border border-cyan-500/40 shadow-[0_0_14px_rgba(34,211,238,0.25)] font-semibold'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'
+                ? 'bg-cyan-500/15 text-white border-cyan-400/35 shadow-[0_0_10px_rgba(34,211,238,0.12)] font-semibold'
+                : 'border-transparent text-slate-400 hover:text-slate-100 hover:bg-white/[0.05]'
             }`}
           >
-            <Search className="w-4 h-4 transition-transform group-hover:scale-110" />
+            <Search className="w-4 h-4 transition-transform group-hover:scale-105" />
             <span>Онлайн</span>
           </button>
 
           <button
             onClick={() => onTabChange('settings')}
-            className={`group flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all duration-200 cursor-pointer active:scale-95 ${
+            className={`group flex items-center gap-2 px-3.5 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-medium transition-all duration-200 cursor-pointer active:scale-95 border ${
               currentTab === 'settings'
-                ? 'bg-gradient-to-r from-cyan-500/20 to-purple-500/20 text-white border border-cyan-500/40 shadow-[0_0_14px_rgba(34,211,238,0.25)] font-semibold'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'
+                ? 'bg-cyan-500/15 text-white border-cyan-400/35 shadow-[0_0_10px_rgba(34,211,238,0.12)] font-semibold'
+                : 'border-transparent text-slate-400 hover:text-slate-100 hover:bg-white/[0.05]'
             }`}
           >
-            <Sliders className="w-4 h-4 transition-transform group-hover:scale-110" />
+            <Sliders className="w-4 h-4 transition-transform group-hover:scale-105" />
             <span>Настройки</span>
           </button>
         </nav>
 
         {/* Right Section: Quick Tools + Tray & Fullscreen */}
-        <div className="flex items-center gap-2 sm:gap-2.5">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {/* Quick Sound & Equalizer Settings Button */}
           {onOpenAudioSettings && (
             <button
               onClick={onOpenAudioSettings}
               title="Быстрые настройки звука и эквалайзер"
-              className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-slate-400 hover:text-purple-300 border border-white/[0.07] hover:border-purple-500/30 transition-all cursor-pointer active:scale-90"
+              className="w-9 h-9 flex items-center justify-center rounded-xl bg-transparent hover:bg-white/[0.06] text-slate-400 hover:text-purple-300 border border-transparent hover:border-white/[0.08] transition-all cursor-pointer active:scale-90"
             >
               <Headphones className="w-4 h-4" />
             </button>
@@ -198,7 +199,7 @@ export const Header: React.FC<HeaderProps> = ({
               }
             }}
             title="Свернуть в системный трей (продолжит играть в фоне)"
-            className="px-3.5 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] text-slate-300 hover:text-cyan-300 border border-white/[0.07] hover:border-cyan-500/40 transition-all cursor-pointer font-medium text-xs sm:text-sm active:scale-95 shadow-sm"
+            className="px-3 py-1.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] text-slate-300 hover:text-cyan-300 border border-white/[0.06] hover:border-cyan-500/30 transition-all cursor-pointer font-medium text-xs sm:text-sm active:scale-95"
           >
             <span>Tray</span>
           </button>
@@ -224,7 +225,7 @@ export const Header: React.FC<HeaderProps> = ({
               }
             }}
             title={isFullscreen ? 'Выйти из полноэкранного режима (F11)' : 'Полноэкранный режим (F11)'}
-            className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.07] hover:border-cyan-500/30 text-slate-400 hover:text-cyan-300 active:scale-90 transition-all cursor-pointer"
+            className="w-9 h-9 flex items-center justify-center rounded-xl bg-transparent hover:bg-white/[0.06] border border-transparent hover:border-white/[0.08] text-slate-400 hover:text-cyan-300 active:scale-90 transition-all cursor-pointer"
           >
             {isFullscreen ? (
               <Minimize2 className="w-4 h-4 text-cyan-400 transition-transform active:rotate-45" />

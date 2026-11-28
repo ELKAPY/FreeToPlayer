@@ -28,13 +28,17 @@ import {
 } from 'lucide-react';
 import {
   checkForAppUpdates,
+  DEFAULT_GLOBAL_HOTKEYS,
   fetchAutoCovers,
+  fetchGlobalHotkeys,
   fetchStorageStats,
   fetchUpdateProgress,
   openStorageFolder,
   restartAndInstallUpdate,
+  saveGlobalHotkeys,
   setStoragePath,
   startDownloadUpdate,
+  type GlobalHotkeysConfig,
 } from '../api';
 import { clearPlayStats } from '../favorites';
 import { clearLyricsCache, getLyricsCacheSize } from '../lyrics';
@@ -150,6 +154,53 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     } catch {}
     return initialCategory || 'all';
   });
+
+  const [hotkeys, setHotkeys] = useState<GlobalHotkeysConfig>(DEFAULT_GLOBAL_HOTKEYS);
+  const [recordingHotkey, setRecordingHotkey] = useState<keyof GlobalHotkeysConfig | null>(null);
+  const [hotkeyStatus, setHotkeyStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetchGlobalHotkeys().then(setHotkeys).catch(() => {});
+  }, []);
+
+  const handleSaveHotkeys = async (next: GlobalHotkeysConfig) => {
+    setHotkeys(next);
+    const ok = await saveGlobalHotkeys(next);
+    setHotkeyStatus(ok ? 'Сохранено' : 'Сохранено локально');
+    setTimeout(() => setHotkeyStatus(null), 2000);
+  };
+
+  const handleHotkeyKeyDown = (e: React.KeyboardEvent, key: keyof GlobalHotkeysConfig) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === 'Escape') {
+      setRecordingHotkey(null);
+      return;
+    }
+    if (e.key === 'Backspace') {
+      const next = { ...hotkeys, [key]: '' };
+      setRecordingHotkey(null);
+      handleSaveHotkeys(next);
+      return;
+    }
+    if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
+
+    const parts: string[] = [];
+    if (e.ctrlKey) parts.push('Ctrl');
+    if (e.altKey) parts.push('Alt');
+    if (e.shiftKey) parts.push('Shift');
+
+    let mainKey = e.key;
+    if (mainKey === ' ') mainKey = 'Space';
+    else if (mainKey.startsWith('Arrow')) mainKey = mainKey.replace('Arrow', '');
+    else if (mainKey.length === 1) mainKey = mainKey.toUpperCase();
+
+    parts.push(mainKey);
+    const combo = parts.join('+');
+    const next = { ...hotkeys, [key]: combo };
+    setRecordingHotkey(null);
+    handleSaveHotkeys(next);
+  };
 
   useEffect(() => {
     if (initialCategory && initialCategory !== 'all') {
@@ -665,7 +716,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* 1. ЗВУК И ЭКВАЛАЙЗЕР (AUDIO & EQ) */}
         {/* ======================================================== */}
         {isSectionVisible('audio', ['звук', 'эквалайзер', 'eq', 'баланс', 'кроссфейд', 'лимитер', 'replaygain', 'громкость', 'цап', 'наушники', 'динамики', 'устройство', 'пресет']) && (
-          <div className="flex flex-col gap-4 p-5 rounded-2xl bg-white/[0.02] border border-white/[0.06]">
+          <div className="flex flex-col gap-5 p-5 sm:p-6 rounded-2xl bg-white/[0.015] border border-white/[0.05]">
             <div className="flex items-center justify-between pb-2 border-b border-white/[0.06]">
               <div className="flex items-center gap-2 text-slate-200 font-bold text-xs uppercase tracking-wider">
                 <Headphones className="w-4 h-4 text-purple-400" />
@@ -997,7 +1048,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* 2. ПЛЕЕР И ОЧЕРЕДЬ (PLAYBACK & QUEUE) */}
         {/* ======================================================== */}
         {isSectionVisible('playback', ['плеер', 'скорость', 'таймер', 'сон', 'очередь', 'перемотка', 'шаг', 'громкость', 'пауза', 'звонок']) && (
-          <div className="flex flex-col gap-4 p-5 rounded-2xl bg-white/[0.02] border border-white/[0.06]">
+          <div className="flex flex-col gap-5 p-5 sm:p-6 rounded-2xl bg-white/[0.015] border border-white/[0.05]">
             <div className="flex items-center justify-between pb-2 border-b border-white/[0.06]">
               <div className="flex items-center gap-2 text-slate-200 font-bold text-xs uppercase tracking-wider">
                 <Clock className="w-4 h-4 text-cyan-400" />
@@ -1262,7 +1313,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* 3. МЕДИАТЕКА И ФАЙЛЫ (COLLECTION & LIBRARY) */}
         {/* ======================================================== */}
         {isSectionVisible('collection', ['папка', 'хранение', 'медиатека', 'библиотека', 'm3u8', 'экспорт', 'диск', 'обложки', 'сортировка', 'вид', 'проводник']) && (
-          <div className="flex flex-col gap-4 p-5 rounded-2xl bg-white/[0.02] border border-white/[0.06]">
+          <div className="flex flex-col gap-5 p-5 sm:p-6 rounded-2xl bg-white/[0.015] border border-white/[0.05]">
             <div className="flex items-center justify-between pb-2 border-b border-white/[0.06]">
               <div className="flex items-center gap-2 text-slate-200 font-bold text-xs uppercase tracking-wider">
                 <ListMusic className="w-4 h-4 text-amber-400" />
@@ -1564,7 +1615,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* 4. ОНЛАЙН, РАДИО И ВЕРСИИ (ONLINE, RADIO & VERSIONS) */}
         {/* ======================================================== */}
         {isSectionVisible('online', ['онлайн', 'поиск', 'радио', 'источник', 'deezer', 'яндекс', 'hitmo', 'soundcloud', 'версии', 'поток', 'битрейт']) && (
-          <div className="flex flex-col gap-4 p-5 rounded-2xl bg-white/[0.02] border border-white/[0.06]">
+          <div className="flex flex-col gap-5 p-5 sm:p-6 rounded-2xl bg-white/[0.015] border border-white/[0.05]">
             <div className="flex items-center justify-between pb-2 border-b border-white/[0.06]">
               <div className="flex items-center gap-2 text-slate-200 font-bold text-xs uppercase tracking-wider">
                 <Globe className="w-4 h-4 text-rose-400" />
@@ -1767,7 +1818,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* 5. ОФОРМЛЕНИЕ, ВИЗУАЛИЗАТОР И КАРАОКЕ (APPEARANCE) */}
         {/* ======================================================== */}
         {isSectionVisible('appearance', ['тема', 'оформление', 'визуализатор', 'спектр', 'караоке', 'текст', 'шрифт', 'слова', 'винил', 'свечение']) && (
-          <div className="flex flex-col gap-4 p-5 rounded-2xl bg-white/[0.02] border border-white/[0.06]">
+          <div className="flex flex-col gap-5 p-5 sm:p-6 rounded-2xl bg-white/[0.015] border border-white/[0.05]">
             <div className="flex items-center justify-between pb-2 border-b border-white/[0.06]">
               <div className="flex items-center gap-2 text-slate-200 font-bold text-xs uppercase tracking-wider">
                 <Palette className="w-4 h-4 text-emerald-400" />
@@ -2001,7 +2052,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* 6. АККАУНТЫ И СИНХРОНИЗАЦИЯ (ACCOUNTS & SYNC) */}
         {/* ======================================================== */}
         {isSectionVisible('accounts', ['яндекс', 'yandex', 'youtube', 'ютуб', 'аккаунт', 'синхронизация', 'вход', 'токен', 'cookies', 'плейлист', 'плюс']) && (
-          <div className="flex flex-col gap-4 p-5 rounded-2xl bg-white/[0.02] border border-white/[0.06]">
+          <div className="flex flex-col gap-5 p-5 sm:p-6 rounded-2xl bg-white/[0.015] border border-white/[0.05]">
             <div className="flex items-center justify-between pb-2 border-b border-white/[0.06]">
               <div className="flex items-center gap-2 text-slate-200 font-bold text-xs uppercase tracking-wider">
                 <DownloadCloud className="w-4 h-4 text-amber-400" />
@@ -2010,7 +2061,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             {/* Yandex Music Synchronization & Account */}
-            <div className="p-4 rounded-2xl bg-black/20 border border-white/[0.06] flex flex-col gap-3.5">
+            <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.04] flex flex-col gap-3.5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0 shadow-sm">
@@ -2162,7 +2213,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             {/* YouTube Music Synchronization & Account */}
-            <div className="p-4 rounded-2xl bg-black/20 border border-white/[0.06] flex flex-col gap-3.5">
+            <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.04] flex flex-col gap-3.5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-500 shrink-0 shadow-sm">
@@ -2372,7 +2423,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* 7. СИСТЕМА И ИНТЕГРАЦИИ (SYSTEM & WINDOW) */}
         {/* ======================================================== */}
         {isSectionVisible('system', ['система', 'окно', 'поверх', 'discord', 'телефон', 'android', 'клавиши', 'хоткеи', 'сброс']) && (
-          <div className="flex flex-col gap-4 p-5 rounded-2xl bg-white/[0.02] border border-white/[0.06]">
+          <div className="flex flex-col gap-5 p-5 sm:p-6 rounded-2xl bg-white/[0.015] border border-white/[0.05]">
             <div className="flex items-center justify-between pb-2 border-b border-white/[0.06]">
               <div className="flex items-center gap-2 text-slate-200 font-bold text-xs uppercase tracking-wider">
                 <Sliders className="w-4 h-4 text-cyan-400" />
@@ -2421,6 +2472,64 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </button>
                 </div>
               )}
+            </div>
+
+            {/* Global Hotkeys */}
+            <div className="p-3.5 rounded-xl bg-black/20 border border-white/[0.04] flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-semibold text-white">Глобальные горячие клавиши</h4>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Нажмите на комбинацию и введите новое сочетание (Esc — отмена, Backspace — очистить)
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {hotkeyStatus && (
+                    <span className="text-[11px] text-emerald-400 font-medium">{hotkeyStatus}</span>
+                  )}
+                  <button
+                    onClick={() => handleSaveHotkeys({ ...DEFAULT_GLOBAL_HOTKEYS })}
+                    className="px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-[11px] text-slate-300 border border-white/[0.08] transition-all cursor-pointer"
+                  >
+                    Сбросить
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {(
+                  [
+                    { key: 'play_pause', label: 'Воспроизведение / Пауза' },
+                    { key: 'next', label: 'Следующий трек' },
+                    { key: 'prev', label: 'Предыдущий трек' },
+                    { key: 'volume_up', label: 'Громкость +' },
+                    { key: 'volume_down', label: 'Громкость -' },
+                  ] as const
+                ).map(({ key, label }) => {
+                  const isRecording = recordingHotkey === key;
+                  return (
+                    <div
+                      key={key}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white/[0.03] border border-white/[0.06]"
+                    >
+                      <span className="text-xs text-slate-200">{label}</span>
+                      <button
+                        onClick={() => setRecordingHotkey(isRecording ? null : key)}
+                        onKeyDown={(e) => {
+                          if (isRecording) handleHotkeyKeyDown(e, key);
+                        }}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-mono transition-all cursor-pointer border ${
+                          isRecording
+                            ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50 animate-pulse'
+                            : 'bg-black/30 text-slate-300 border-white/[0.1] hover:border-white/[0.2]'
+                        }`}
+                      >
+                        {isRecording ? 'Нажмите клавиши...' : hotkeys[key] || 'Не задано'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Global Hotkeys */}

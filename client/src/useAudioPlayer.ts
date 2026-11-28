@@ -33,15 +33,25 @@ export const EQ_PRESETS: Record<EQPresetName, number[]> = {
 };
 
 export function useAudioPlayer(tracks: Track[]) {
+  const deckARef = useRef<HTMLAudioElement | null>(null);
+  const deckBRef = useRef<HTMLAudioElement | null>(null);
+  const activeDeckRef = useRef<'A' | 'B'>('A');
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
-  const sourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
+  const sourceARef = useRef<MediaElementAudioSourceNode | null>(null);
+  const sourceBRef = useRef<MediaElementAudioSourceNode | null>(null);
+  const gainARef = useRef<GainNode | null>(null);
+  const gainBRef = useRef<GainNode | null>(null);
+  const mixBusRef = useRef<GainNode | null>(null);
   const compressorRef = useRef<DynamicsCompressorNode | null>(null);
   const preampGainRef = useRef<GainNode | null>(null);
   const streamDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const extraAudioNodesRef = useRef<Map<string, { ctx: AudioContext; source: MediaStreamAudioSourceNode }>>(new Map());
   const pannerNodeRef = useRef<StereoPannerNode | null>(null);
+
+  const isCrossfadingRef = useRef<boolean>(false);
+  const crossfadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // 10-band Equalizer filter nodes
   const eqFiltersRef = useRef<BiquadFilterNode[]>([]);
@@ -69,7 +79,21 @@ export function useAudioPlayer(tracks: Track[]) {
   const [queue, setQueue] = useState<Track[]>(tracks);
   const originalQueueRef = useRef<Track[]>(tracks);
   const isQueueRestoredRef = useRef<boolean>(false);
-  const hlsRef = useRef<Hls | null>(null);
+  const hlsARef = useRef<Hls | null>(null);
+  const hlsBRef = useRef<Hls | null>(null);
+
+  // Initialize Dual-Deck HTMLAudioElements once
+  if (typeof window !== 'undefined' && !deckARef.current) {
+    const a = new Audio();
+    a.crossOrigin = 'anonymous';
+    a.preload = 'metadata';
+    const b = new Audio();
+    b.crossOrigin = 'anonymous';
+    b.preload = 'metadata';
+    deckARef.current = a;
+    deckBRef.current = b;
+    audioRef.current = a;
+  }
 
   // App Settings Integration
   const [eqEnabled, setEqEnabledState] = useState<boolean>(() => getAppSettings().eqEnabled);
@@ -433,8 +457,8 @@ export function useAudioPlayer(tracks: Track[]) {
 
   // Reconnect audio routing graph with headroom gain to prevent clipping
   const applyAudioRouting = useCallback(() => {
-    if (!sourceNodeRef.current || !audioCtxRef.current) return;
-    const source = sourceNodeRef.current;
+    if (!mixBusRef.current || !audioCtxRef.current) return;
+    const mixBus = mixBusRef.current;
     const ctx = audioCtxRef.current;
     const analyser = analyserRef.current;
     const filters = eqFiltersRef.current;
@@ -444,7 +468,7 @@ export function useAudioPlayer(tracks: Track[]) {
     const settings = getAppSettings();
 
     try {
-      source.disconnect();
+      mixBus.disconnect();
       if (preamp) preamp.disconnect();
       if (compressor) compressor.disconnect();
       if (panner) panner.disconnect();
@@ -453,7 +477,7 @@ export function useAudioPlayer(tracks: Track[]) {
         f.disconnect();
       }
 
-      let lastNode: AudioNode = source;
+      let lastNode: AudioNode = mixBus;
 
       // 1. Check if EQ is enabled and has non-zero gain
       const isEqOn = eqEnabledRef.current;
@@ -506,9 +530,9 @@ export function useAudioPlayer(tracks: Track[]) {
     }
   }, [eqGains, isNormalizationEnabled]);
 
-  // Initialize Web Audio API nodes
+  // Initialize Web Audio API nodes (Dual-Deck A/B -> MixBus -> EQ -> Compressor -> Panner -> Output)
   const initAudioContext = useCallback(() => {
-    if (audioCtxRef.current || !audioRef.current) return;
+    if (audioCtxRef.current || !deckARef.current || !deckBRef.current) return;
 
     try {
       const AudioContextClass =
@@ -522,6 +546,16 @@ export function useAudioPlayer(tracks: Track[]) {
       // Stream destination for synchronized multi-device output
       const streamDest = ctx.createMediaStreamDestination();
       streamDestRef.current = streamDest;
+
+      // Mix bus where Deck A and Deck B converge
+      const mixBus = ctx.createGain();
+      mixBus.gain.value = 1.0;
+
+      // Individual deck gain nodes for smooth crossfading
+      const gainA = ctx.createGain();
+      gainA.gain.value = activeDeckRef.current === 'A' ? 1.0 : 0.0;
+      const gainB = ctx.createGain();
+      gainB.gain.value = activeDeckRef.current === 'B' ? 1.0 : 0.0;
 
       // Preamp gain to prevent EQ clipping
       const preamp = ctx.createGain();
@@ -552,7 +586,13 @@ export function useAudioPlayer(tracks: Track[]) {
         filters.push(f);
       }
 
-      const source = ctx.createMediaElementSource(audioRef.current);
+      const sourceA = ctx.createMediaElementSource(deckARef.current);
+      const sourceB = ctx.createMediaElementSource(deckBRef.current);
+
+      sourceA.connect(gainA);
+      gainA.connect(mixBus);
+      sourceB.connect(gainB);
+      gainB.connect(mixBus);
 
       // Stereo balance panner
       if (typeof ctx.createStereoPanner === 'function') {
@@ -563,7 +603,11 @@ export function useAudioPlayer(tracks: Track[]) {
 
       audioCtxRef.current = ctx;
       analyserRef.current = analyser;
-      sourceNodeRef.current = source;
+      sourceARef.current = sourceA;
+      sourceBRef.current = sourceB;
+      gainARef.current = gainA;
+      gainBRef.current = gainB;
+      mixBusRef.current = mixBus;
       preampGainRef.current = preamp;
       compressorRef.current = compressor;
       eqFiltersRef.current = filters;
@@ -963,7 +1007,143 @@ export function useAudioPlayer(tracks: Track[]) {
     return () => clearInterval(interval);
   }, [isPlaying, currentTrack, syncStateToBackend]);
 
-  // Play track with robust error handling and volume crossfade
+  const attachStreamToDeck = useCallback(
+    (deck: 'A' | 'B', targetAudio: HTMLAudioElement, url: string, onReady?: () => void) => {
+      const targetHlsRef = deck === 'A' ? hlsARef : hlsBRef;
+      if (targetHlsRef.current) {
+        targetHlsRef.current.destroy();
+        targetHlsRef.current = null;
+      }
+
+      const isHlsStream = url.toLowerCase().includes('.m3u8');
+      if (isHlsStream && Hls.isSupported()) {
+        const hls = new Hls({
+          enableWorker: true,
+          lowLatencyMode: true,
+        });
+        targetHlsRef.current = hls;
+        hls.loadSource(url);
+        hls.attachMedia(targetAudio);
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          if (onReady) onReady();
+        });
+        hls.on(Hls.Events.ERROR, (_event, data) => {
+          if (data.fatal) {
+            console.warn('HLS fatal error:', data.type);
+          }
+        });
+      } else {
+        targetAudio.src = url;
+        if (onReady) onReady();
+      }
+    },
+    []
+  );
+
+  const cancelCrossfade = useCallback(() => {
+    if (crossfadeTimerRef.current) {
+      clearTimeout(crossfadeTimerRef.current);
+      crossfadeTimerRef.current = null;
+    }
+    if (!isCrossfadingRef.current) return;
+    isCrossfadingRef.current = false;
+
+    const ctx = audioCtxRef.current;
+    const gainA = gainARef.current;
+    const gainB = gainBRef.current;
+    const activeDeck = activeDeckRef.current;
+
+    if (ctx && gainA && gainB) {
+      const now = ctx.currentTime;
+      gainA.gain.cancelScheduledValues(now);
+      gainB.gain.cancelScheduledValues(now);
+      gainA.gain.setValueAtTime(activeDeck === 'A' ? 1 : 0, now);
+      gainB.gain.setValueAtTime(activeDeck === 'B' ? 1 : 0, now);
+    }
+
+    const inactiveAudio = activeDeck === 'A' ? deckBRef.current : deckARef.current;
+    if (inactiveAudio) {
+      inactiveAudio.pause();
+      inactiveAudio.currentTime = 0;
+    }
+  }, []);
+
+  const startCrossfadeToTrack = useCallback(
+    async (nextTrackItem: Track, fadeSec: number, startTime = 0) => {
+      initAudioContext();
+      const ctx = audioCtxRef.current;
+      if (ctx && ctx.state === 'suspended') {
+        await ctx.resume().catch(() => {});
+      }
+
+      cancelCrossfade();
+
+      const oldDeck = activeDeckRef.current;
+      const newDeck: 'A' | 'B' = oldDeck === 'A' ? 'B' : 'A';
+      const oldAudio = oldDeck === 'A' ? deckARef.current : deckBRef.current;
+      const newAudio = newDeck === 'A' ? deckARef.current : deckBRef.current;
+      const oldGain = oldDeck === 'A' ? gainARef.current : gainBRef.current;
+      const newGain = newDeck === 'A' ? gainARef.current : gainBRef.current;
+
+      if (!newAudio) return;
+
+      isCrossfadingRef.current = true;
+      activeDeckRef.current = newDeck;
+      audioRef.current = newAudio;
+
+      setCurrentTrack(nextTrackItem);
+      setCurrentTime(startTime);
+      setDuration(nextTrackItem.duration || 0);
+
+      const baseStreamUrl = (nextTrackItem as any).onlineStreamUrl || getAudioStreamUrl(nextTrackItem.id);
+      const streamUrl = (nextTrackItem as any).onlineStreamUrl
+        ? (nextTrackItem as any).onlineStreamUrl
+        : `${baseStreamUrl}?v=${nextTrackItem.fileSize || nextTrackItem.duration || Date.now()}`;
+
+      newAudio.volume = isMutedRef.current ? 0 : volumeRef.current;
+      newAudio.playbackRate = playbackRateRef.current;
+      (newAudio as any).preservesPitch = getAppSettings().preservePitch !== false;
+
+      if (ctx && oldGain && newGain) {
+        const now = ctx.currentTime;
+        oldGain.gain.cancelScheduledValues(now);
+        oldGain.gain.setValueAtTime(oldGain.gain.value, now);
+        oldGain.gain.linearRampToValueAtTime(0, now + fadeSec);
+
+        newGain.gain.cancelScheduledValues(now);
+        newGain.gain.setValueAtTime(0, now);
+        newGain.gain.linearRampToValueAtTime(1, now + fadeSec);
+      }
+
+      attachStreamToDeck(newDeck, newAudio, streamUrl, () => {
+        if (startTime > 0) {
+          const onMeta = () => {
+            try {
+              newAudio.currentTime = startTime;
+            } catch (e) {}
+            newAudio.removeEventListener('loadedmetadata', onMeta);
+          };
+          newAudio.addEventListener('loadedmetadata', onMeta);
+        }
+        newAudio.play().catch(console.error);
+        setIsPlaying(true);
+        recordTrackPlay(nextTrackItem.id);
+        syncStateToBackend(nextTrackItem.id, startTime, true);
+      });
+
+      crossfadeTimerRef.current = setTimeout(() => {
+        if (oldAudio) {
+          oldAudio.pause();
+          oldAudio.currentTime = 0;
+        }
+        isCrossfadingRef.current = false;
+        crossfadeTimerRef.current = null;
+      }, fadeSec * 1000);
+    },
+    [initAudioContext, cancelCrossfade, attachStreamToDeck, syncStateToBackend]
+  );
+
+  // Play track with robust error handling and Dual-Deck crossfade
   const playTrack = useCallback(
     async (track: Track, startTime = 0) => {
       const audio = audioRef.current;
@@ -977,78 +1157,22 @@ export function useAudioPlayer(tracks: Track[]) {
       const curOnline = (currentTrackRef.current as any)?.onlineStreamUrl || '';
       const newOnline = (track as any)?.onlineStreamUrl || '';
       const isSameTrack = currentTrackRef.current?.id === track.id && curOnline === newOnline;
-      setCurrentTrack(track);
 
-      // Destroy existing HLS instance if switching streams
-      if (hlsRef.current) {
-        hlsRef.current.destroy();
-        hlsRef.current = null;
-      }
-
-      const attachStreamToAudio = (targetAudio: HTMLAudioElement, url: string, onReady?: () => void) => {
-        const isHlsStream = url.toLowerCase().includes('.m3u8');
-        if (isHlsStream && Hls.isSupported()) {
-          const hls = new Hls({
-            enableWorker: true,
-            lowLatencyMode: true,
-          });
-          hlsRef.current = hls;
-          hls.loadSource(url);
-          hls.attachMedia(targetAudio);
-          hls.on(Hls.Events.MANIFEST_PARSED, () => {
-            if (onReady) onReady();
-          });
-          hls.on(Hls.Events.ERROR, (_event, data) => {
-            if (data.fatal) {
-              console.warn('HLS fatal error:', data.type);
-            }
-          });
-        } else {
-          targetAudio.src = url;
-          if (onReady) onReady();
-        }
-      };
-
-      // Smooth volume fade transition if already playing a different track
+      // Dual-Deck crossfade when switching to a different track while playing
       if (!audio.paused && !isSameTrack && crossfadeRef.current > 0) {
-        const targetVol = isMutedRef.current ? 0 : volumeRef.current;
-        let v = audio.volume;
-        const step = v / 5;
-        const fadeInterval = setInterval(() => {
-          v = Math.max(0, v - step);
-          audio.volume = v;
-          if (v <= 0.05) {
-            clearInterval(fadeInterval);
-            const baseStreamUrl = (track as any).onlineStreamUrl || getAudioStreamUrl(track.id);
-            const streamUrl = (track as any).onlineStreamUrl
-              ? (track as any).onlineStreamUrl
-              : `${baseStreamUrl}?v=${track.fileSize || track.duration || Date.now()}`;
-            attachStreamToAudio(audio, streamUrl, () => {
-              if (startTime > 0) {
-                const onMeta = () => {
-                  try {
-                    audio.currentTime = startTime;
-                  } catch (e) {}
-                  audio.removeEventListener('loadedmetadata', onMeta);
-                };
-                audio.addEventListener('loadedmetadata', onMeta);
-              }
-              audio.volume = targetVol;
-              audio.play().catch(console.error);
-              setIsPlaying(true);
-              syncStateToBackend(track.id, startTime, true);
-            });
-          }
-        }, 30);
+        await startCrossfadeToTrack(track, Math.min(crossfadeRef.current, 1.5), startTime);
         return;
       }
+
+      cancelCrossfade();
+      setCurrentTrack(track);
 
       if (!isSameTrack || !audio.src) {
         const baseStreamUrl = (track as any).onlineStreamUrl || getAudioStreamUrl(track.id);
         const streamUrl = (track as any).onlineStreamUrl
           ? (track as any).onlineStreamUrl
           : `${baseStreamUrl}?v=${track.fileSize || track.duration || Date.now()}`;
-        attachStreamToAudio(audio, streamUrl, () => {
+        attachStreamToDeck(activeDeckRef.current, audio, streamUrl, () => {
           if (startTime > 0) {
             const onMeta = () => {
               try {
@@ -1066,6 +1190,7 @@ export function useAudioPlayer(tracks: Track[]) {
       }
 
       try {
+        audio.volume = isMutedRef.current ? 0 : volumeRef.current;
         audio.playbackRate = playbackRateRef.current;
         (audio as any).preservesPitch = getAppSettings().preservePitch !== false;
         await audio.play();
@@ -1076,7 +1201,7 @@ export function useAudioPlayer(tracks: Track[]) {
         console.error('Play failed:', err);
       }
     },
-    [initAudioContext, syncStateToBackend]
+    [initAudioContext, syncStateToBackend, startCrossfadeToTrack, cancelCrossfade, attachStreamToDeck]
   );
 
   // Next track - 100% reliable using latest refs
@@ -1304,121 +1429,158 @@ export function useAudioPlayer(tracks: Track[]) {
     });
   }, [isPlaying, syncStateToBackend]);
 
-  // Bind audio element events
+  // Bind audio element events for Dual-Deck (A and B)
   useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
+    const decks = [deckARef.current, deckBRef.current].filter(Boolean) as HTMLAudioElement[];
+    if (decks.length === 0) return;
 
-    const handleTimeUpdate = () => {
-      setCurrentTime(audio.currentTime);
+    const cleanups = decks.map((audio) => {
+      const handleTimeUpdate = () => {
+        if (audio !== audioRef.current) return;
+        setCurrentTime(audio.currentTime);
 
-      // Gapless preloading of next track 6 seconds before end
-      if (getAppSettings().gaplessPreload && audio.duration > 15 && audio.currentTime >= audio.duration - 6) {
         const list = queueRef.current.length > 0 ? queueRef.current : tracksRef.current;
         const cur = currentTrackRef.current;
-        if (cur && list.length > 0) {
+
+        // Auto-crossfade before track ends when crossfadeSeconds > 0
+        if (
+          !isCrossfadingRef.current &&
+          crossfadeRef.current > 0 &&
+          repeatModeRef.current !== 'one' &&
+          isFinite(audio.duration) &&
+          audio.duration > crossfadeRef.current + 2 &&
+          audio.currentTime >= audio.duration - crossfadeRef.current &&
+          cur &&
+          list.length > 0
+        ) {
           const curIdx = list.findIndex((t) => t.id === cur.id);
-          const nextIdx = (curIdx + 1) % list.length;
-          const nextTrackItem = list[nextIdx];
-          if (nextTrackItem) {
-            const prefetchLink = (document.querySelector('link[rel="prefetch"]') as HTMLLinkElement) || document.createElement('link');
-            prefetchLink.rel = 'prefetch';
-            prefetchLink.as = 'fetch';
-            prefetchLink.href = getAudioStreamUrl(nextTrackItem.id);
-            if (!prefetchLink.parentNode) {
-              document.head.appendChild(prefetchLink);
+          const isLast = curIdx >= 0 && curIdx === list.length - 1;
+          if (!(isLast && repeatModeRef.current === 'off')) {
+            const nextIdx = curIdx !== -1 ? (curIdx + 1) % list.length : 0;
+            const nextTrackItem = list[nextIdx];
+            if (nextTrackItem && nextTrackItem.id !== cur.id) {
+              startCrossfadeToTrack(nextTrackItem, crossfadeRef.current);
+              return;
             }
           }
         }
-      }
-    };
 
-    const handleLoadedMetadata = () => {
-      const dur = audio.duration;
-      if (!isNaN(dur) && dur > 0) {
-        setDuration(dur);
-        if (currentTrackRef.current && currentTrackRef.current.duration <= 0) {
-          updateTrackDuration(currentTrackRef.current.id, dur);
+        // Gapless preloading of next track 6 seconds before end
+        if (getAppSettings().gaplessPreload && audio.duration > 15 && audio.currentTime >= audio.duration - 6) {
+          if (cur && list.length > 0) {
+            const curIdx = list.findIndex((t) => t.id === cur.id);
+            const nextIdx = (curIdx + 1) % list.length;
+            const nextTrackItem = list[nextIdx];
+            if (nextTrackItem) {
+              const prefetchLink =
+                (document.querySelector('link[rel="prefetch"]') as HTMLLinkElement) || document.createElement('link');
+              prefetchLink.rel = 'prefetch';
+              prefetchLink.as = 'fetch';
+              prefetchLink.href = getAudioStreamUrl(nextTrackItem.id);
+              if (!prefetchLink.parentNode) {
+                document.head.appendChild(prefetchLink);
+              }
+            }
+          }
         }
-      }
-    };
+      };
 
-    // Auto-advance to next track when song finishes!
-    const handleEnded = () => {
-      if (repeatModeRef.current === 'one') {
-        audio.currentTime = 0;
-        audio.play().catch(console.error);
-      } else {
-        const list = queueRef.current.length > 0 ? queueRef.current : tracksRef.current;
-        const cur = currentTrackRef.current;
-        const curIdx = cur ? list.findIndex((t) => t.id === cur.id) : -1;
-        const isLast = curIdx >= 0 && curIdx === list.length - 1;
+      const handleLoadedMetadata = () => {
+        if (audio !== audioRef.current) return;
+        const dur = audio.duration;
+        if (!isNaN(dur) && dur > 0) {
+          setDuration(dur);
+          if (currentTrackRef.current && currentTrackRef.current.duration <= 0) {
+            updateTrackDuration(currentTrackRef.current.id, dur);
+          }
+        }
+      };
 
-        if (isLast && repeatModeRef.current === 'off') {
-          const endAction = getAppSettings().queueEndAction;
-          if (endAction === 'artist_flow' && cur?.artist) {
-            window.dispatchEvent(new CustomEvent('dj_trigger_artist_flow', { detail: { artist: cur.artist } }));
-          } else if (endAction === 'stop') {
-            setIsPlaying(false);
+      // Auto-advance to next track when song finishes!
+      const handleEnded = () => {
+        if (audio !== audioRef.current) return;
+        if (repeatModeRef.current === 'one') {
+          audio.currentTime = 0;
+          audio.play().catch(console.error);
+        } else {
+          const list = queueRef.current.length > 0 ? queueRef.current : tracksRef.current;
+          const cur = currentTrackRef.current;
+          const curIdx = cur ? list.findIndex((t) => t.id === cur.id) : -1;
+          const isLast = curIdx >= 0 && curIdx === list.length - 1;
+
+          if (isLast && repeatModeRef.current === 'off') {
+            const endAction = getAppSettings().queueEndAction;
+            if (endAction === 'artist_flow' && cur?.artist) {
+              window.dispatchEvent(new CustomEvent('dj_trigger_artist_flow', { detail: { artist: cur.artist } }));
+            } else if (endAction === 'stop') {
+              setIsPlaying(false);
+            } else {
+              nextTrack();
+            }
           } else {
             nextTrack();
           }
-        } else {
-          nextTrack();
         }
-      }
-    };
+      };
 
-    const handlePlay = () => {
-      setIsPlaying(true);
-      wasPlayingBeforeCallRef.current = false;
-    };
+      const handlePlay = () => {
+        if (audio !== audioRef.current) return;
+        setIsPlaying(true);
+        wasPlayingBeforeCallRef.current = false;
+      };
 
-    const handlePause = () => {
-      setIsPlaying(false);
-      // If paused unexpectedly by OS/call ducking while track was active, mark for resume
-      if (isPlayingRef.current) {
-        wasPlayingBeforeCallRef.current = true;
-      }
-    };
-
-    const handleError = () => {
-      const err = audio.error;
-      console.warn('Audio element error during playback/stream:', err);
-      if (currentTrackRef.current) {
-        const cur = currentTrackRef.current;
-        const savedPos = audio.currentTime;
-        const fallbackSrc = (cur as any).onlineStreamUrl
-          ? (cur as any).onlineStreamUrl
-          : `${getAudioStreamUrl(cur.id)}?v=${cur.fileSize || cur.duration || Date.now()}`;
-        audio.src = fallbackSrc;
-        try {
-          audio.currentTime = savedPos;
-        } catch (e) {}
-        if (wasPlayingBeforeCallRef.current || isPlayingRef.current) {
-          setTimeout(() => {
-            audio.play().then(() => setIsPlaying(true)).catch(() => {});
-          }, 400);
+      const handlePause = () => {
+        if (audio !== audioRef.current) return;
+        setIsPlaying(false);
+        // If paused unexpectedly by OS/call ducking while track was active, mark for resume
+        if (isPlayingRef.current) {
+          wasPlayingBeforeCallRef.current = true;
         }
-      }
-    };
+      };
 
-    audio.addEventListener('timeupdate', handleTimeUpdate);
-    audio.addEventListener('loadedmetadata', handleLoadedMetadata);
-    audio.addEventListener('ended', handleEnded);
-    audio.addEventListener('play', handlePlay);
-    audio.addEventListener('pause', handlePause);
-    audio.addEventListener('error', handleError);
+      const handleError = () => {
+        if (audio !== audioRef.current) return;
+        const err = audio.error;
+        console.warn('Audio element error during playback/stream:', err);
+        if (currentTrackRef.current) {
+          const cur = currentTrackRef.current;
+          const savedPos = audio.currentTime;
+          const fallbackSrc = (cur as any).onlineStreamUrl
+            ? (cur as any).onlineStreamUrl
+            : `${getAudioStreamUrl(cur.id)}?v=${cur.fileSize || cur.duration || Date.now()}`;
+          audio.src = fallbackSrc;
+          try {
+            audio.currentTime = savedPos;
+          } catch (e) {}
+          if (wasPlayingBeforeCallRef.current || isPlayingRef.current) {
+            setTimeout(() => {
+              audio.play().then(() => setIsPlaying(true)).catch(() => {});
+            }, 400);
+          }
+        }
+      };
+
+      audio.addEventListener('timeupdate', handleTimeUpdate);
+      audio.addEventListener('loadedmetadata', handleLoadedMetadata);
+      audio.addEventListener('ended', handleEnded);
+      audio.addEventListener('play', handlePlay);
+      audio.addEventListener('pause', handlePause);
+      audio.addEventListener('error', handleError);
+
+      return () => {
+        audio.removeEventListener('timeupdate', handleTimeUpdate);
+        audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
+        audio.removeEventListener('ended', handleEnded);
+        audio.removeEventListener('play', handlePlay);
+        audio.removeEventListener('pause', handlePause);
+        audio.removeEventListener('error', handleError);
+      };
+    });
 
     return () => {
-      audio.removeEventListener('timeupdate', handleTimeUpdate);
-      audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
-      audio.removeEventListener('ended', handleEnded);
-      audio.removeEventListener('play', handlePlay);
-      audio.removeEventListener('pause', handlePause);
-      audio.removeEventListener('error', handleError);
+      cleanups.forEach((fn) => fn());
     };
-  }, [nextTrack]);
+  }, [nextTrack, startCrossfadeToTrack]);
 
   // Global keyboard shortcuts
   useEffect(() => {

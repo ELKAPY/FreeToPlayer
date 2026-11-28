@@ -1,19 +1,14 @@
 package main
 
 import (
-	"context"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -138,58 +133,53 @@ func parseRadioStations(data []byte) []RadioStation {
 }
 
 func fetchRadioStations(baseDir, path string) ([]RadioStation, error) {
-	reqURL := getRadioBrowserURL(path)
-
-	// 1. Try background Python requests helper (for resilient SSL & proxies on Windows 11)
-	scriptPath := findPythonScript(baseDir, "radio_search.py")
-	if abs, err := filepath.Abs(scriptPath); err == nil {
-		scriptPath = abs
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-
-	cmd := exec.CommandContext(ctx, getPythonExe(), scriptPath, path)
-	cmd.Dir = filepath.Dir(scriptPath)
-	cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8")
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		HideWindow:    true,
-		CreationFlags: 0x08000000,
-	}
-	out, err := cmd.CombinedOutput()
-	if err == nil && len(out) > 10 {
-		stations := parseRadioStations(out)
-		if len(stations) > 0 {
-			return stations, nil
+	cleanPath := path
+	if strings.HasPrefix(cleanPath, "http://") || strings.HasPrefix(cleanPath, "https://") {
+		if idx := strings.Index(cleanPath, "/json/"); idx != -1 {
+			cleanPath = cleanPath[idx:]
 		}
 	}
 
-	// 2. Direct HTTP fallback
-	client := &http.Client{Timeout: 8 * time.Second}
-	req, errFallback := http.NewRequest("GET", reqURL, nil)
-	if errFallback != nil {
+	client := &http.Client{Timeout: 5 * time.Second}
+	var lastErr error
+
+	for _, host := range radioBrowserHosts {
+		reqURL := fmt.Sprintf("https://%s%s", host, cleanPath)
+		req, err := http.NewRequest("GET", reqURL, nil)
 		if err != nil {
-			return []RadioStation{}, fmt.Errorf("python exec (%s %s) failed: %v, out: %s", scriptPath, path, err, string(out))
+			lastErr = err
+			continue
 		}
-		return []RadioStation{}, errFallback
-	}
-	req.Header.Set("User-Agent", "FreeToPlayer/1.0")
-	req.Header.Set("Accept", "application/json")
+		req.Header.Set("User-Agent", "FreeToPlayer/1.0")
+		req.Header.Set("Accept", "application/json")
 
-	resp, errDo := client.Do(req)
-	if errDo != nil {
+		resp, err := client.Do(req)
 		if err != nil {
-			return []RadioStation{}, fmt.Errorf("python exec (%s %s) failed: %v, out: %s", scriptPath, path, err, string(out))
+			lastErr = err
+			continue
 		}
-		return []RadioStation{}, errDo
-	}
-	defer resp.Body.Close()
 
-	body, errRead := io.ReadAll(resp.Body)
-	if errRead != nil {
-		return []RadioStation{}, errRead
+		body, errRead := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if errRead != nil {
+			lastErr = errRead
+			continue
+		}
+
+		if resp.StatusCode == http.StatusOK {
+			stations := parseRadioStations(body)
+			if len(stations) > 0 {
+				return stations, nil
+			}
+		} else {
+			lastErr = fmt.Errorf("radio-browser %s returned status %d", host, resp.StatusCode)
+		}
 	}
 
-	return parseRadioStations(body), nil
+	if lastErr != nil {
+		return []RadioStation{}, lastErr
+	}
+	return []RadioStation{}, nil
 }
 
 func (a *API) handleRadioTop(w http.ResponseWriter, r *http.Request) {

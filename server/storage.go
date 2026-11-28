@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 
 type Storage struct {
 	mu         sync.RWMutex
+	db         *sql.DB
 	baseDir    string
 	audioDir   string
 	coversDir  string
@@ -78,7 +80,34 @@ func generateID() string {
 	return fmt.Sprintf("%d-%s", time.Now().Unix(), hex.EncodeToString(b))
 }
 
+func (s *Storage) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.db != nil {
+		err := s.db.Close()
+		s.db = nil
+		return err
+	}
+	return nil
+}
+
+func (s *Storage) trackOrderIndexLocked(id string) int {
+	for i, oid := range s.order {
+		if oid == id {
+			return i
+		}
+	}
+	return len(s.order)
+}
+
 func (s *Storage) loadLibraryLocked() {
+	if s.db != nil {
+		return
+	}
+	if err := s.initSQLiteLocked(); err == nil {
+		return
+	}
+
 	fi, err := os.Stat(s.libFile)
 	if err != nil {
 		return
@@ -104,6 +133,9 @@ func (s *Storage) loadLibraryLocked() {
 }
 
 func (s *Storage) saveLibraryLocked() error {
+	if s.db != nil {
+		return nil
+	}
 	tracks := make([]Track, 0, len(s.order))
 	for _, id := range s.order {
 		if t, ok := s.tracks[id]; ok {
@@ -210,6 +242,12 @@ func (s *Storage) AddTrack(track Track, coverBytes []byte) error {
 	s.tracks[track.ID] = track
 	s.order = append([]string{track.ID}, s.order...) // latest first
 
+	if s.db != nil {
+		if err := s.upsertTrackSQLiteLocked(track, 0); err != nil {
+			return err
+		}
+		return s.reorderTracksSQLiteLocked(s.order)
+	}
 	return s.saveLibraryLocked()
 }
 
@@ -221,7 +259,11 @@ func (s *Storage) UpdateTrackDuration(id string, duration float64) {
 		if t.Duration <= 0 && duration > 0 {
 			t.Duration = duration
 			s.tracks[id] = t
-			_ = s.saveLibraryLocked()
+			if s.db != nil {
+				_ = s.upsertTrackSQLiteLocked(t, s.trackOrderIndexLocked(id))
+			} else {
+				_ = s.saveLibraryLocked()
+			}
 		}
 	}
 }
@@ -254,6 +296,9 @@ func (s *Storage) UpdateTrackMetadata(id, title, artist, album string, year int,
 	}
 
 	s.tracks[id] = t
+	if s.db != nil {
+		return s.upsertTrackSQLiteLocked(t, s.trackOrderIndexLocked(id))
+	}
 	return s.saveLibraryLocked()
 }
 
@@ -368,6 +413,9 @@ func (s *Storage) ReorderTracks(ids []string) error {
 		}
 	}
 	s.order = newOrder
+	if s.db != nil {
+		return s.reorderTracksSQLiteLocked(s.order)
+	}
 	return s.saveLibraryLocked()
 }
 
@@ -408,6 +456,7 @@ func (s *Storage) DeleteTrack(id string) error {
 	for _, ext := range []string{".jpg", ".png", ".webp"} {
 		_ = os.Remove(filepath.Join(s.coversDir, id+ext))
 	}
+	_ = os.Remove(filepath.Join(s.coversDir, id+"_thumb128.jpg"))
 
 	delete(s.tracks, id)
 
@@ -454,6 +503,9 @@ func (s *Storage) DeleteTrack(id string) error {
 		_ = os.WriteFile(deletedFile, outBytes, 0644)
 	}
 
+	if s.db != nil {
+		return s.deleteTrackSQLiteLocked(id)
+	}
 	return s.saveLibraryLocked()
 }
 

@@ -48,7 +48,7 @@ export const OnlineQuickSettingsModal: React.FC<OnlineQuickSettingsModalProps> =
         className="w-full max-w-lg rounded-2xl bg-[#0b0c13] border border-white/[0.1] shadow-2xl overflow-hidden flex flex-col max-h-[85vh] animate-slide-up"
       >
         {/* Header */}
-        <div className="p-4 border-b border-white/[0.08] flex items-center justify-between gap-3 bg-white/[0.02]">
+        <div className="px-5 py-4 border-b border-white/[0.06] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <div className="p-1.5 rounded-lg bg-rose-500/15 text-rose-400">
               <Globe className="w-4 h-4" />
@@ -67,9 +67,9 @@ export const OnlineQuickSettingsModal: React.FC<OnlineQuickSettingsModalProps> =
         </div>
 
         {/* Content */}
-        <div className="p-4 overflow-y-auto flex flex-col gap-4">
+        <div className="p-5 overflow-y-auto flex flex-col gap-5">
           {/* 1. Default Music Source */}
-          <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex flex-col gap-2.5">
+          <div className="p-4 rounded-xl bg-white/[0.03] flex flex-col gap-2.5">
             <span className="text-xs font-semibold text-white">Основной источник по умолчанию</span>
             <div className="grid grid-cols-2 gap-1.5">
               {sources.map((src) => {
@@ -96,7 +96,7 @@ export const OnlineQuickSettingsModal: React.FC<OnlineQuickSettingsModalProps> =
           </div>
 
           {/* 2. Search Behavior Toggles */}
-          <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex flex-col gap-3">
+          <div className="p-4 rounded-xl bg-white/[0.03] flex flex-col gap-3">
             {/* Live Search */}
             <div className="flex items-center justify-between">
               <div>
@@ -159,7 +159,7 @@ export const OnlineQuickSettingsModal: React.FC<OnlineQuickSettingsModalProps> =
           </div>
 
           {/* 3. Artist Flow & Radio bitrate */}
-          <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex flex-col gap-3">
+          <div className="p-4 rounded-xl bg-white/[0.03] flex flex-col gap-3">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-white">Треков в потоке исполнителя</span>
               <div className="flex items-center gap-1">
@@ -205,7 +205,7 @@ export const OnlineQuickSettingsModal: React.FC<OnlineQuickSettingsModalProps> =
           </div>
 
           {/* 4. History */}
-          <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.02] border border-white/[0.06]">
+          <div className="flex items-center justify-between p-4 rounded-xl bg-white/[0.03]">
             <div>
               <span className="text-xs font-semibold text-white">История поиска</span>
               <p className="text-[10px] text-slate-400">Сохранять недавние запросы и онлайн-треки</p>
@@ -238,7 +238,7 @@ export const OnlineQuickSettingsModal: React.FC<OnlineQuickSettingsModalProps> =
         </div>
 
         {/* Footer */}
-        <div className="p-3 border-t border-white/[0.08] bg-white/[0.02] flex items-center justify-between px-4">
+        <div className="px-5 py-3.5 border-t border-white/[0.06] flex items-center justify-between">
           {onOpenFullSettings ? (
             <button
               onClick={() => {

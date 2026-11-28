@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const CurrentAppVersion = "1.0.4"
+const CurrentAppVersion = "1.0.5"
 const GitHubRepoOwner = "ELKAPY"
 const GitHubRepoName = "FreeToPlayer"
 
@@ -86,7 +86,7 @@ func isNewerVersion(current, latest string) bool {
 }
 
 func parseVersionParts(v string) []int {
-	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+	v = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(v)), "v")
 	parts := strings.Split(v, ".")
 	nums := make([]int, 0, len(parts))
 	for _, p := range parts {
@@ -143,7 +143,7 @@ func checkGitHubRelease() (*UpdateInfo, error) {
 		return nil, err
 	}
 
-	latestVer := strings.TrimPrefix(rel.TagName, "v")
+	latestVer := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v"), "V")
 	hasUpdate := isNewerVersion(CurrentAppVersion, latestVer)
 
 	// Pick asset: prioritize FreeToPlayer.exe, fallback to zip

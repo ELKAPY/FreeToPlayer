@@ -122,7 +122,7 @@ export const TagEditorModal: React.FC<TagEditorModalProps> = ({
 
   return createPortal(
     <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 select-none animate-fade-in">
-      <div className="w-full max-w-lg rounded-2xl bg-[#090a0f] border border-white/[0.1] p-6 shadow-2xl flex flex-col gap-4 animate-slide-up max-h-[90vh] overflow-y-auto">
+      <div className="w-full max-w-lg rounded-2xl bg-[#090a0f] border border-white/[0.1] p-5 shadow-2xl flex flex-col gap-5 animate-slide-up max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between pb-2 border-b border-white/[0.06]">
           <div className="flex items-center gap-2 text-white font-bold text-base">
@@ -138,8 +138,8 @@ export const TagEditorModal: React.FC<TagEditorModalProps> = ({
         </div>
 
         {/* Cover Art Section */}
-        <div className="flex flex-col sm:flex-row items-center gap-4 p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.06]">
-          <div className="w-20 h-20 rounded-xl overflow-hidden bg-white/[0.05] border border-white/[0.08] flex items-center justify-center shrink-0 shadow-md">
+        <div className="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-xl bg-white/[0.03]">
+          <div className="w-20 h-20 rounded-xl overflow-hidden bg-white/[0.05] flex items-center justify-center shrink-0 shadow-md">
             {coverSrc ? (
               <img
                 src={coverSrc}

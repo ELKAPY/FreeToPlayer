@@ -119,7 +119,7 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-fade-in select-none">
       <div className="w-full max-w-2xl max-h-[90vh] rounded-2xl bg-[#0b0d14] border border-white/[0.1] shadow-2xl flex flex-col overflow-hidden animate-slide-up">
         {/* Header with Album Info */}
-        <div className="p-5 border-b border-white/[0.08] bg-white/[0.02] flex items-start justify-between gap-4">
+        <div className="p-5 border-b border-white/[0.06] flex items-start justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
             {/* Album Cover */}
             <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-black/50 overflow-hidden shrink-0 border border-white/[0.08] shadow-lg flex items-center justify-center relative">

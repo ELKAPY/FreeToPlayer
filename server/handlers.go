@@ -3,6 +3,10 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"image"
+	_ "image/gif"
+	"image/jpeg"
+	_ "image/png"
 	"io"
 	"net/http"
 	"os"
@@ -27,7 +31,17 @@ func (a *API) handleTracks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tracks := a.storage.GetTracks()
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		q = strings.TrimSpace(r.URL.Query().Get("search"))
+	}
+
+	var tracks []Track
+	if q != "" {
+		tracks = a.storage.SearchTracks(q)
+	} else {
+		tracks = a.storage.GetTracks()
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(tracks)
 }
@@ -182,6 +196,41 @@ func (a *API) handleCover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	isThumb := r.URL.Query().Get("size") == "thumb" || r.URL.Query().Get("thumb") == "1"
+	if isThumb {
+		thumbPath := filepath.Join(a.storage.coversDir, id+"_thumb128.jpg")
+		thumbFi, thumbErr := os.Stat(thumbPath)
+		if thumbErr != nil || thumbFi.ModTime().Before(fi.ModTime()) {
+			if err := generateCoverThumb128(f, thumbPath); err == nil {
+				thumbFi, thumbErr = os.Stat(thumbPath)
+			} else {
+				_, _ = f.Seek(0, io.SeekStart)
+			}
+		}
+		if thumbErr == nil {
+			etag := fmt.Sprintf(`"%s-thumb-%d-%d"`, id, thumbFi.ModTime().UnixNano(), thumbFi.Size())
+			if match := r.Header.Get("If-None-Match"); match != "" && match == etag {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+			tf, openErr := os.Open(thumbPath)
+			if openErr == nil {
+				defer tf.Close()
+				w.Header().Set("Content-Type", "image/jpeg")
+				w.Header().Set("ETag", etag)
+				w.Header().Set("Cache-Control", "public, max-age=86400")
+				http.ServeContent(w, r, "cover_thumb.jpg", thumbFi.ModTime(), tf)
+				return
+			}
+		}
+	}
+
+	etag := fmt.Sprintf(`"%s-%d-%d"`, id, fi.ModTime().UnixNano(), fi.Size())
+	if match := r.Header.Get("If-None-Match"); match != "" && match == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+
 	mime := "image/jpeg"
 	if ext == "png" {
 		mime = "image/png"
@@ -190,8 +239,57 @@ func (a *API) handleCover(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", mime)
+	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 	http.ServeContent(w, r, "cover."+ext, fi.ModTime(), f)
+}
+
+func generateCoverThumb128(src io.Reader, destPath string) error {
+	img, _, err := image.Decode(src)
+	if err != nil {
+		return err
+	}
+
+	const targetSize = 128
+	b := img.Bounds()
+	srcW := b.Dx()
+	srcH := b.Dy()
+	if srcW <= 0 || srcH <= 0 {
+		return fmt.Errorf("invalid image dimensions")
+	}
+
+	// Center-crop to square, then scale to 128x128
+	cropSize := srcW
+	if srcH < cropSize {
+		cropSize = srcH
+	}
+	offsetX := b.Min.X + (srcW-cropSize)/2
+	offsetY := b.Min.Y + (srcH-cropSize)/2
+
+	dst := image.NewRGBA(image.Rect(0, 0, targetSize, targetSize))
+	for y := 0; y < targetSize; y++ {
+		sy := offsetY + (y*cropSize)/targetSize
+		for x := 0; x < targetSize; x++ {
+			sx := offsetX + (x*cropSize)/targetSize
+			dst.Set(x, y, img.At(sx, sy))
+		}
+	}
+
+	tmpPath := destPath + ".tmp"
+	out, err := os.Create(tmpPath)
+	if err != nil {
+		return err
+	}
+	if err := jpeg.Encode(out, dst, &jpeg.Options{Quality: 85}); err != nil {
+		_ = out.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return os.Rename(tmpPath, destPath)
 }
 
 func (a *API) handleDeleteTrack(w http.ResponseWriter, r *http.Request) {

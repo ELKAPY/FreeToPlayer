@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   Compass,
   DownloadCloud,
@@ -79,6 +80,168 @@ interface HomeViewProps {
   onUploadFiles?: (files: FileList) => void;
 }
 
+interface QueueRowProps {
+  track: Track;
+  index: number;
+  isThisPlaying: boolean;
+  isPlaying: boolean;
+  isLiked: boolean;
+  isDragging: boolean;
+  dragOverPosition: 'before' | 'after' | null;
+  activeTrackRef?: React.RefObject<HTMLDivElement | null>;
+  onDragStart: (trackId: string) => void;
+  onDragOver: (e: React.DragEvent<HTMLDivElement>, trackId: string) => void;
+  onDragEnd: () => void;
+  onDrop: (e: React.DragEvent<HTMLDivElement>, trackId: string) => void;
+  onPlayTrack: (track: Track) => void;
+  onSelectArtist?: (artist: string) => void;
+  onOpenVersions?: (track: Track) => void;
+  onToggleLike: (trackId: string) => void;
+  onDeleteTrack?: (id: string) => void;
+}
+
+const QueueRow = memo<QueueRowProps>(({
+  track,
+  index,
+  isThisPlaying,
+  isPlaying,
+  isLiked,
+  isDragging,
+  dragOverPosition,
+  activeTrackRef,
+  onDragStart,
+  onDragOver,
+  onDragEnd,
+  onDrop,
+  onPlayTrack,
+  onSelectArtist,
+  onOpenVersions,
+  onToggleLike,
+  onDeleteTrack,
+}) => {
+  const dropIndicatorClass =
+    dragOverPosition === 'before'
+      ? 'border-t-2 border-t-cyan-400'
+      : dragOverPosition === 'after'
+      ? 'border-b-2 border-b-cyan-400'
+      : '';
+
+  return (
+    <div
+      ref={activeTrackRef}
+      draggable
+      onDragStart={() => onDragStart(track.id)}
+      onDragOver={(e) => onDragOver(e, track.id)}
+      onDragEnd={onDragEnd}
+      onDrop={(e) => onDrop(e, track.id)}
+      onClick={() => onPlayTrack(track)}
+      className={`flex items-center justify-between p-2 rounded-lg transition-colors cursor-pointer group ${
+        isThisPlaying
+          ? 'bg-white/[0.08] text-white border border-cyan-500/30'
+          : 'hover:bg-white/[0.04] text-slate-300'
+      } ${isDragging ? 'opacity-40' : ''} ${dropIndicatorClass}`}
+    >
+      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+        <GripVertical className="w-3.5 h-3.5 text-slate-600 hover:text-slate-300 cursor-grab shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
+        <span className="w-4 text-center text-[11px] font-mono text-slate-500 group-hover:hidden">
+          {index + 1}
+        </span>
+        <Play className="w-3 h-3 text-cyan-400 hidden group-hover:block fill-cyan-400 shrink-0" />
+
+        <div className="w-8 h-8 rounded bg-black/40 overflow-hidden shrink-0 border border-white/[0.06] relative flex items-center justify-center">
+          {getTrackCoverSrc(track, 'thumb') ? (
+            <img
+              src={getTrackCoverSrc(track, 'thumb')!}
+              alt={track.title}
+              className="w-full h-full object-cover"
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+              }}
+            />
+          ) : (
+            <Music2 className="w-4 h-4 text-slate-600" />
+          )}
+          {isThisPlaying && isPlaying && (
+            <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
+              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping" />
+            </div>
+          )}
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <p
+            className={`text-xs font-medium truncate ${
+              isThisPlaying ? 'text-cyan-400 font-semibold' : 'text-slate-200'
+            }`}
+          >
+            {track.title}
+          </p>
+          <p className="text-[10px] text-slate-400 truncate">
+            <span
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onSelectArtist) onSelectArtist(track.artist);
+              }}
+              className="hover:text-cyan-400 hover:underline cursor-pointer"
+            >
+              {track.artist}
+            </span>
+          </p>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-3">
+        {onOpenVersions && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenVersions(track);
+            }}
+            title="Версии композиции (Live, Reverb, Acoustic, Remix)"
+            className="opacity-0 group-hover:opacity-100 w-7.5 h-7.5 sm:w-8 sm:h-8 flex items-center justify-center text-slate-400 hover:text-purple-300 hover:bg-purple-500/15 rounded-xl transition-colors cursor-pointer active:scale-90"
+          >
+            <Layers className="w-4 h-4" />
+          </button>
+        )}
+
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleLike(track.id);
+          }}
+          title={isLiked ? 'Удалить из любимых' : 'Добавить в любимые'}
+          className="w-7.5 h-7.5 sm:w-8 sm:h-8 flex items-center justify-center text-slate-400 hover:text-rose-400 hover:bg-rose-500/15 rounded-xl transition-colors cursor-pointer active:scale-90"
+        >
+          <Heart
+            className={`w-4 h-4 transition-transform active:scale-125 ${
+              isLiked ? 'fill-rose-500 text-rose-500' : 'text-slate-400 group-hover:text-slate-300'
+            }`}
+          />
+        </button>
+
+        <span className="text-[11px] font-mono text-slate-400 min-w-10 text-right px-1">
+          {track.duration > 0 ? formatTime(track.duration) : '--:--'}
+        </span>
+
+        {onDeleteTrack && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              if (window.confirm(`Удалить «${track.title}»?`)) {
+                onDeleteTrack(track.id);
+              }
+            }}
+            title="Удалить трек"
+            className="opacity-0 group-hover:opacity-100 w-7.5 h-7.5 sm:w-8 sm:h-8 flex items-center justify-center text-slate-400 hover:text-rose-400 hover:bg-rose-500/15 rounded-xl transition-colors cursor-pointer active:scale-90"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+});
+
 export const HomeView: React.FC<HomeViewProps> = ({
   currentTrack,
   currentTime,
@@ -119,9 +282,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [queueSearch, setQueueSearch] = useState('');
   const [isQueueSearchOpen, setIsQueueSearchOpen] = useState(false);
   const queueSearchInputRef = useRef<HTMLInputElement>(null);
-  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+  const [draggedTrackId, setDraggedTrackId] = useState<string | null>(null);
+  const [dragOverInfo, setDragOverInfo] = useState<{ trackId: string; position: 'before' | 'after' } | null>(null);
   const [likedIds, setLikedIds] = useState<Set<string>>(() => getLikedTrackIds());
   const activeTrackRef = useRef<HTMLDivElement>(null);
+  const queueContainerRef = useRef<HTMLDivElement>(null);
   const [isQuickSettingsOpen, setIsQuickSettingsOpen] = useState(false);
 
   useEffect(() => {
@@ -133,33 +298,90 @@ export const HomeView: React.FC<HomeViewProps> = ({
   }, []);
 
   const scrollToActiveTrack = () => {
-    if (activeTrackRef.current) {
+    if (!currentTrack) return;
+    const idx = filteredQueue.findIndex((t) => t.id === currentTrack.id);
+    if (idx !== -1) {
+      queueVirtualizer.scrollToIndex(idx, { align: 'center', behavior: 'smooth' });
+    } else if (activeTrackRef.current) {
       activeTrackRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   };
 
   // Auto-scroll to currently playing track on song change
   useEffect(() => {
-    if (currentTrack && activeTrackRef.current) {
+    if (!currentTrack) return;
+    const idx = filteredQueue.findIndex((t) => t.id === currentTrack.id);
+    if (idx !== -1) {
+      queueVirtualizer.scrollToIndex(idx, { align: 'center', behavior: 'smooth' });
+    } else if (activeTrackRef.current) {
       activeTrackRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   }, [currentTrack?.id]);
 
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-  };
+  const handleDragStart = useCallback((trackId: string) => {
+    setDraggedTrackId(trackId);
+  }, []);
 
-  const handleDrop = (e: React.DragEvent, targetIndex: number) => {
-    e.preventDefault();
-    if (draggedIndex === null || draggedIndex === targetIndex) return;
-    const next = [...tracks];
-    const [moved] = next.splice(draggedIndex, 1);
-    next.splice(targetIndex, 0, moved);
-    setDraggedIndex(null);
-    if (onReorderQueue) {
-      onReorderQueue(next);
-    }
-  };
+  const handleDragEnd = useCallback(() => {
+    setDraggedTrackId(null);
+    setDragOverInfo(null);
+  }, []);
+
+  const handleDragOver = useCallback(
+    (e: React.DragEvent<HTMLDivElement>, trackId: string) => {
+      e.preventDefault();
+      if (!draggedTrackId || draggedTrackId === trackId) {
+        setDragOverInfo((prev) => (prev === null ? prev : null));
+        return;
+      }
+      const rect = e.currentTarget.getBoundingClientRect();
+      const position: 'before' | 'after' = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+      setDragOverInfo((prev) =>
+        prev?.trackId === trackId && prev?.position === position ? prev : { trackId, position }
+      );
+    },
+    [draggedTrackId]
+  );
+
+  const handleDrop = useCallback(
+    (e: React.DragEvent<HTMLDivElement>, targetTrackId: string) => {
+      e.preventDefault();
+      if (!draggedTrackId || draggedTrackId === targetTrackId) {
+        setDraggedTrackId(null);
+        setDragOverInfo(null);
+        return;
+      }
+      const fromIndex = tracks.findIndex((t) => t.id === draggedTrackId);
+      const toIndex = tracks.findIndex((t) => t.id === targetTrackId);
+      if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) {
+        setDraggedTrackId(null);
+        setDragOverInfo(null);
+        return;
+      }
+      const rect = e.currentTarget.getBoundingClientRect();
+      const position: 'before' | 'after' = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+      const next = [...tracks];
+      const [moved] = next.splice(fromIndex, 1);
+      let insertIndex = toIndex;
+      if (fromIndex < toIndex) {
+        insertIndex = position === 'before' ? toIndex - 1 : toIndex;
+      } else {
+        insertIndex = position === 'before' ? toIndex : toIndex + 1;
+      }
+      next.splice(insertIndex, 0, moved);
+      setDraggedTrackId(null);
+      setDragOverInfo(null);
+      if (onReorderQueue) {
+        onReorderQueue(next);
+      }
+    },
+    [draggedTrackId, tracks, onReorderQueue]
+  );
+
+  const handleToggleLike = useCallback((trackId: string) => {
+    toggleLikeTrack(trackId);
+    setLikedIds(getLikedTrackIds());
+  }, []);
 
   const handleSaveQueueAsPlaylist = () => {
     if (tracks.length === 0) return;
@@ -180,6 +402,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
           t.artist.toLowerCase().includes(queueSearch.toLowerCase())
       )
     : tracks;
+
+  const queueVirtualizer = useVirtualizer({
+    count: filteredQueue.length,
+    getScrollElement: () => queueContainerRef.current,
+    estimateSize: () => 50,
+    overscan: 8,
+  });
 
   const totalQueueSeconds = useMemo(() => {
     return filteredQueue.reduce((acc, t) => acc + (t.duration || 0), 0);
@@ -236,7 +465,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           {/* Cover Art (Clickable to open full screen player) */}
           <div
             onClick={onOpenExpanded}
-            className="relative mb-3 cursor-pointer group"
+            className="relative mb-4 cursor-pointer group"
             title="Открыть плеер на весь экран"
           >
             <div
@@ -273,7 +502,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
 
           {/* Track Info */}
-          <div className="w-full mb-2 flex items-center justify-between gap-2 px-1">
+          <div className="w-full mb-3 flex items-center justify-between gap-2 px-1">
             <div className="min-w-0 flex-1 text-left">
               <h2
                 onClick={onOpenExpanded}
@@ -337,7 +566,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
 
           {/* Scrubber Bar */}
-          <div className="w-full mb-3">
+          <div className="w-full mb-4">
             <BigProgressBar
               currentTime={currentTime}
               duration={duration}
@@ -452,20 +681,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
         {/* Right Column (7/12): Full Interactive Queue */}
         <div className="lg:col-span-7 rounded-2xl bg-white/[0.02] border border-white/[0.06] p-4 flex flex-col min-h-[460px] h-[calc(100vh-210px)] max-h-[85vh]">
           {/* Queue Header & Search */}
-          <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/[0.06]">
-            <div className="flex items-center gap-2 flex-wrap">
-              <ListMusic className="w-4 h-4 text-cyan-400" />
+          <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/[0.05]">
+            <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+              <ListMusic className="w-4 h-4 text-cyan-400 shrink-0" />
               <h3 className="text-sm font-semibold text-white">
                 Очередь воспроизведения
               </h3>
-              <span className="text-[11px] font-mono text-slate-400 px-1.5 py-0.5 rounded bg-white/[0.06]">
-                {filteredQueue.length} треков • {formatTotalTime(totalQueueSeconds)}
+              <span className="text-[11px] font-mono text-slate-400">
+                {filteredQueue.length} • {formatTotalTime(totalQueueSeconds)}
               </span>
               {currentTrack && (
                 <button
                   onClick={scrollToActiveTrack}
                   title="Прокрутить к играющему треку (центрировать)"
-                  className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-slate-300 hover:text-cyan-400 border border-white/[0.06] transition-all cursor-pointer text-[11px] font-medium shrink-0"
+                  className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-transparent hover:bg-white/[0.06] text-slate-400 hover:text-cyan-400 transition-all cursor-pointer text-[11px] font-medium shrink-0"
                 >
                   <LocateFixed className="w-3 h-3 text-cyan-400" />
                   <span className="hidden sm:inline">К играющему</span>
@@ -473,13 +702,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-2.5">
+            <div className="flex items-center gap-1 shrink-0">
               {/* Save Queue as Playlist */}
               {tracks.length > 0 && (
                 <button
                   onClick={handleSaveQueueAsPlaylist}
                   title="Сохранить текущую очередь как новый плейлист"
-                  className="w-8 h-8 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-slate-400 hover:text-cyan-300 border border-white/[0.06] flex items-center justify-center transition-all cursor-pointer active:scale-95"
+                  className="w-8 h-8 rounded-xl bg-transparent hover:bg-white/[0.06] text-slate-400 hover:text-cyan-300 flex items-center justify-center transition-all cursor-pointer active:scale-95"
                 >
                   <FolderPlus className="w-4 h-4" />
                 </button>
@@ -494,7 +723,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     }
                   }}
                   title="Очистить очередь"
-                  className="w-8 h-8 rounded-xl bg-white/[0.04] hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 border border-white/[0.06] flex items-center justify-center transition-all cursor-pointer active:scale-95"
+                  className="w-8 h-8 rounded-xl bg-transparent hover:bg-rose-500/15 text-slate-400 hover:text-rose-400 flex items-center justify-center transition-all cursor-pointer active:scale-95"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -535,15 +764,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     setTimeout(() => queueSearchInputRef.current?.focus(), 50);
                   }}
                   title="Поиск в очереди"
-                  className="w-8 h-8 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-slate-300 hover:text-cyan-400 border border-white/[0.06] hover:border-cyan-500/30 transition-all cursor-pointer flex items-center justify-center shrink-0 active:scale-95"
+                  className="w-8 h-8 rounded-xl bg-transparent hover:bg-white/[0.06] text-slate-400 hover:text-cyan-400 transition-all cursor-pointer flex items-center justify-center shrink-0 active:scale-95"
                 >
-                  <Search className="w-4 h-4 text-cyan-400" />
+                  <Search className="w-4 h-4" />
                 </button>
               )}
 
               <button
                 onClick={onOpenCollection}
-                className="px-2.5 py-1.5 rounded-xl text-xs text-cyan-400 hover:text-cyan-300 hover:bg-cyan-500/10 font-medium transition-all cursor-pointer shrink-0 active:scale-95"
+                className="ml-1 px-2.5 py-1.5 rounded-xl text-xs text-cyan-400 hover:text-cyan-300 hover:bg-cyan-500/10 font-medium transition-all cursor-pointer shrink-0 active:scale-95"
               >
                 Медиатека →
               </button>
@@ -551,7 +780,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
 
           {/* Queue Tracks List */}
-          <div className="flex-1 overflow-y-auto divide-y divide-white/[0.03] pr-1 mt-2">
+          <div ref={queueContainerRef} className="flex-1 overflow-y-auto pr-1 mt-2">
             {tracks.length === 0 ? (
               <div className="h-full flex flex-col justify-center items-center text-center p-4">
                 <div className="w-12 h-12 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center mb-3">
@@ -635,124 +864,52 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 Ничего не найдено
               </div>
             ) : (
-              filteredQueue.map((track, idx) => {
-                const isThisPlaying = currentTrack?.id === track.id;
-                return (
-                  <div
-                    key={track.id}
-                    ref={isThisPlaying ? activeTrackRef : null}
-                    draggable
-                    onDragStart={() => setDraggedIndex(idx)}
-                    onDragOver={handleDragOver}
-                    onDrop={(e) => handleDrop(e, idx)}
-                    onClick={() => onPlayTrack(track)}
-                    className={`flex items-center justify-between p-2 rounded-lg transition-all cursor-pointer group ${
-                      isThisPlaying
-                        ? 'bg-white/[0.08] text-white border border-cyan-500/30'
-                        : 'hover:bg-white/[0.04] text-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      <GripVertical className="w-3.5 h-3.5 text-slate-600 hover:text-slate-300 cursor-grab shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
-                      <span className="w-4 text-center text-[11px] font-mono text-slate-500 group-hover:hidden">
-                        {idx + 1}
-                      </span>
-                      <Play className="w-3 h-3 text-cyan-400 hidden group-hover:block fill-cyan-400 shrink-0" />
-
-                      <div className="w-8 h-8 rounded bg-black/40 overflow-hidden shrink-0 border border-white/[0.06] relative flex items-center justify-center">
-                        {getTrackCoverSrc(track) ? (
-                          <img
-                            src={getTrackCoverSrc(track)!}
-                            alt={track.title}
-                            className="w-full h-full object-cover"
-                            onError={(e) => {
-                              e.currentTarget.style.display = 'none';
-                            }}
-                          />
-                        ) : (
-                          <Music2 className="w-4 h-4 text-slate-600" />
-                        )}
-                        {isThisPlaying && isPlaying && (
-                          <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
-                            <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping" />
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <p
-                          className={`text-xs font-medium truncate ${
-                            isThisPlaying ? 'text-cyan-400 font-semibold' : 'text-slate-200'
-                          }`}
-                        >
-                          {track.title}
-                        </p>
-                        <p className="text-[10px] text-slate-400 truncate">
-                          <span
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (onSelectArtist) onSelectArtist(track.artist);
-                            }}
-                            className="hover:text-cyan-400 hover:underline cursor-pointer"
-                          >
-                            {track.artist}
-                          </span>
-                        </p>
-                      </div>
+              <div
+                style={{
+                  height: `${queueVirtualizer.getTotalSize()}px`,
+                  width: '100%',
+                  position: 'relative',
+                }}
+              >
+                {queueVirtualizer.getVirtualItems().map((virtualRow) => {
+                  const track = filteredQueue[virtualRow.index];
+                  return (
+                    <div
+                      key={track.id}
+                      data-index={virtualRow.index}
+                      ref={queueVirtualizer.measureElement}
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        transform: `translateY(${virtualRow.start}px)`,
+                      }}
+                      className="border-b border-white/[0.03]"
+                    >
+                      <QueueRow
+                        track={track}
+                        index={virtualRow.index}
+                        isThisPlaying={currentTrack?.id === track.id}
+                        isPlaying={isPlaying}
+                        isLiked={likedIds.has(track.id)}
+                        isDragging={draggedTrackId === track.id}
+                        dragOverPosition={dragOverInfo?.trackId === track.id ? dragOverInfo.position : null}
+                        activeTrackRef={currentTrack?.id === track.id ? activeTrackRef : undefined}
+                        onDragStart={handleDragStart}
+                        onDragOver={handleDragOver}
+                        onDragEnd={handleDragEnd}
+                        onDrop={handleDrop}
+                        onPlayTrack={onPlayTrack}
+                        onSelectArtist={onSelectArtist}
+                        onOpenVersions={onOpenVersions}
+                        onToggleLike={handleToggleLike}
+                        onDeleteTrack={onDeleteTrack}
+                      />
                     </div>
-
-                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-3">
-                      {onOpenVersions && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenVersions(track);
-                          }}
-                          title="Версии композиции (Live, Reverb, Acoustic, Remix)"
-                          className="opacity-0 group-hover:opacity-100 w-7.5 h-7.5 sm:w-8 sm:h-8 flex items-center justify-center text-slate-400 hover:text-purple-300 hover:bg-purple-500/15 rounded-xl transition-all cursor-pointer active:scale-90"
-                        >
-                          <Layers className="w-4 h-4" />
-                        </button>
-                      )}
-
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleLikeTrack(track.id);
-                          setLikedIds(getLikedTrackIds());
-                        }}
-                        title={likedIds.has(track.id) ? 'Удалить из любимых' : 'Добавить в любимые'}
-                        className="w-7.5 h-7.5 sm:w-8 sm:h-8 flex items-center justify-center text-slate-400 hover:text-rose-400 hover:bg-rose-500/15 rounded-xl transition-all cursor-pointer active:scale-90"
-                      >
-                        <Heart
-                          className={`w-4 h-4 transition-transform active:scale-125 ${
-                            likedIds.has(track.id) ? 'fill-rose-500 text-rose-500' : 'text-slate-400 group-hover:text-slate-300'
-                          }`}
-                        />
-                      </button>
-
-                      <span className="text-[11px] font-mono text-slate-400 min-w-10 text-right px-1">
-                        {track.duration > 0 ? formatTime(track.duration) : '--:--'}
-                      </span>
-
-                      {onDeleteTrack && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (window.confirm(`Удалить «${track.title}»?`)) {
-                              onDeleteTrack(track.id);
-                            }
-                          }}
-                          title="Удалить трек"
-                          className="opacity-0 group-hover:opacity-100 w-7.5 h-7.5 sm:w-8 sm:h-8 flex items-center justify-center text-slate-400 hover:text-rose-400 hover:bg-rose-500/15 rounded-xl transition-all cursor-pointer active:scale-90"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })
+                  );
+                })}
+              </div>
             )}
           </div>
         </div>

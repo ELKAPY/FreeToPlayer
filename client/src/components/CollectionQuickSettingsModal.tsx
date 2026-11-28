@@ -45,7 +45,7 @@ export const CollectionQuickSettingsModal: React.FC<CollectionQuickSettingsModal
         className="w-full max-w-lg rounded-2xl bg-[#0b0c13] border border-white/[0.1] shadow-2xl overflow-hidden flex flex-col max-h-[85vh] animate-slide-up"
       >
         {/* Header */}
-        <div className="p-4 border-b border-white/[0.08] flex items-center justify-between gap-3 bg-white/[0.02]">
+        <div className="px-5 py-4 border-b border-white/[0.06] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <div className="p-1.5 rounded-lg bg-amber-500/15 text-amber-400">
               <ListMusic className="w-4 h-4" />
@@ -64,9 +64,9 @@ export const CollectionQuickSettingsModal: React.FC<CollectionQuickSettingsModal
         </div>
 
         {/* Content */}
-        <div className="p-4 overflow-y-auto flex flex-col gap-4">
+        <div className="p-5 overflow-y-auto flex flex-col gap-5">
           {/* 1. View Mode & Sort */}
-          <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex flex-col gap-3">
+          <div className="p-4 rounded-xl bg-white/[0.03] flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-white">Вид отображения</span>
               <div className="flex items-center gap-1">
@@ -81,7 +81,7 @@ export const CollectionQuickSettingsModal: React.FC<CollectionQuickSettingsModal
                     className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all ${
                       settings.defaultViewMode === mode.id
                         ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-semibold'
-                        : 'bg-white/[0.03] text-slate-400 hover:text-white border border-white/[0.05]'
+                        : 'bg-white/[0.04] text-slate-400 hover:text-white hover:bg-white/[0.08]'
                     }`}
                   >
                     {mode.label}
@@ -144,7 +144,7 @@ export const CollectionQuickSettingsModal: React.FC<CollectionQuickSettingsModal
           </div>
 
           {/* 2. Smart Playlists Parameters */}
-          <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex flex-col gap-3">
+          <div className="p-4 rounded-xl bg-white/[0.03] flex flex-col gap-3">
             <div className="flex items-center gap-1.5 font-semibold text-xs text-white">
               <Sparkles className="w-3.5 h-3.5 text-purple-400" />
               <span>Параметры умных подборок</span>
@@ -193,13 +193,13 @@ export const CollectionQuickSettingsModal: React.FC<CollectionQuickSettingsModal
           </div>
 
           {/* 3. Export & Folder Actions */}
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               onClick={async () => {
                 const p = await exportPlaylistToM3U8(tracks, 'FreeToPlayer_Collection.m3u8');
                 if (onToast) onToast(p ? 'Экспортировано в папку Загрузки' : 'M3U8 сохранён');
               }}
-              className="flex items-center justify-center gap-1.5 p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] text-xs font-medium text-slate-200 hover:text-cyan-300 transition-all cursor-pointer"
+              className="flex items-center justify-center gap-1.5 p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-200 hover:text-cyan-300 transition-all cursor-pointer"
             >
               <Download className="w-3.5 h-3.5 text-cyan-400" />
               <span>Экспорт M3U8</span>
@@ -207,7 +207,7 @@ export const CollectionQuickSettingsModal: React.FC<CollectionQuickSettingsModal
 
             <button
               onClick={() => openStorageFolder()}
-              className="flex items-center justify-center gap-1.5 p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] text-xs font-medium text-slate-200 hover:text-cyan-300 transition-all cursor-pointer"
+              className="flex items-center justify-center gap-1.5 p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-200 hover:text-cyan-300 transition-all cursor-pointer"
             >
               <Folder className="w-3.5 h-3.5 text-cyan-400" />
               <span>Открыть Проводник</span>
@@ -216,7 +216,7 @@ export const CollectionQuickSettingsModal: React.FC<CollectionQuickSettingsModal
         </div>
 
         {/* Footer */}
-        <div className="p-3 border-t border-white/[0.08] bg-white/[0.02] flex items-center justify-between px-4">
+        <div className="px-5 py-3.5 border-t border-white/[0.06] flex items-center justify-between">
           {onOpenFullSettings ? (
             <button
               onClick={() => {
